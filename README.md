@@ -63,6 +63,44 @@ balance the classes, the predicted probabilities run high, and the cut-off
 between water and not water has to be chosen on validation chips instead of
 being left at 0.5.
 
+### U-Net
+
+`floodmap/models/unet.py`
+
+A convolutional network that takes a whole chip and returns a water logit for
+every pixel. Where XGBoost is handed its context as features, the U-Net learns
+its own: the encoder halves the resolution four times so that deep layers see a
+wide area, and the decoder brings it back to full resolution. At each step the
+decoder is also given the encoder's output from the same resolution (the skip
+connections), which is what keeps the water edges sharp.
+
+| Stage | Size for a 512 x 512 chip | Channels |
+|---|---|---|
+| input | 512 | 2 (VV, VH) or 15 (plus 13 Sentinel-2 bands) |
+| encoder 1 to 4 | 512, 256, 128, 64 | 32, 64, 128, 256 |
+| bottleneck | 32 | 512 |
+| decoder 4 to 1 | 64, 128, 256, 512 | 256, 128, 64, 32 |
+| output | 512 | 1 logit |
+
+7.8 million parameters at the default size. Inputs are standardized per band
+with missing pixels set to 0. Height and width must be divisible by 16, so a
+network trained on 256 x 256 crops runs unchanged on full chips.
+
+```python
+import torch
+from floodmap.models.unet import UNet, masked_bce_dice
+
+model = UNet(in_channels=2)                           # 15 for Sentinel-1 + Sentinel-2
+logits = model(x)[:, 0]                               # x: (N, 2, H, W) -> logits: (N, H, W)
+loss = masked_bce_dice(logits, target, valid)         # target and valid: (N, H, W)
+water_probability = torch.sigmoid(logits)
+```
+
+`masked_bce_dice` is binary cross-entropy plus soft Dice. `valid` marks the
+pixels that have both a label and radar data; the rest do not count. The Dice
+term scores overlap with the true water rather than per-pixel error, so the
+loss is not dominated by the dry nine tenths of the pixels.
+
 ## Layout
 
 | Path | Purpose |
