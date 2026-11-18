@@ -1,0 +1,15 @@
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+
+# Data and trained weights stay out of the repository.
+data/
+*.tif
+*.parquet
+*.pt
+
+# Local Spark runs
+spark-warehouse/
+metastore_db/
+derby.log
