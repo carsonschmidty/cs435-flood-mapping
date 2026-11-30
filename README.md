@@ -56,6 +56,40 @@ Three rules apply to every model, so that their scores can be compared:
   They are stored in `artifacts/norm_stats.json`, which
   `scripts/compute_stats.py` rebuilds.
 
+## Pixel table
+
+The tabular models read a table with one row per valid pixel, which the
+preprocessing job writes as Parquet. This table is the hand-off between the
+two halves of the project, so its column names are defined once, in
+`floodmap/columns.py`, and `floodmap/features.py` is the reference definition
+of every feature. Readers ignore any other columns.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `chip_id` | string | e.g. `Ghana_103272` |
+| `event` | string | flood event, the part of `chip_id` before the first underscore |
+| `row`, `col` | int | pixel position in the 512 x 512 chip |
+| `vv`, `vh` | float | backscatter in dB, clipped to the training-split 0.1 to 99.9 percentile range |
+| `vv_minus_vh` | float | `vv - vh` |
+| `{vv,vh}_{mean,std}{3,7}` | float | mean and standard deviation over a 3 x 3 or 7 x 7 window, 8 columns |
+| `ndwi`, `mndwi` | float | `(B3 - B8) / (B3 + B8)` and `(B3 - B11) / (B3 + B11)`; optional, needs Sentinel-2 |
+| `label` | int | 0 not water, 1 water |
+| `perm_water` | bool | JRC permanent water; hand-labeled chips only |
+
+A window uses only the pixels that exist: at a chip edge or next to missing
+radar it shrinks instead of being padded. It never crosses into another chip,
+so the features of a chip can be computed in one task, with no shuffle.
+
+```python
+from floodmap.columns import feature_names
+from floodmap.features import pixel_features
+
+features = pixel_features(s1, stats)            # (11, 512, 512), ordered as feature_names()
+features = pixel_features(s1, stats, s2)        # (13, 512, 512), with ndwi and mndwi
+```
+
+`s1` and `s2` come from `ChipReader` and `stats` from `NormStats.load()`.
+
 ## Models
 
 Every model answers the same question for every pixel of a chip: what is the
@@ -70,22 +104,12 @@ model has no notion of neighbouring pixels, so the surroundings of a pixel are
 given to it as features: the mean and standard deviation of the backscatter in
 a small window around it.
 
-| Column | Meaning |
-|---|---|
-| `vv`, `vh` | Sentinel-1 backscatter in dB |
-| `vv_minus_vh` | `vv - vh` |
-| `{vv,vh}_{mean,std}{3,7}` | mean and standard deviation over a 3 x 3 or 7 x 7 window, 8 columns |
-| `ndwi`, `mndwi` | `(B3 - B8) / (B3 + B8)` and `(B3 - B11) / (B3 + B11)` from Sentinel-2, optional |
-| `label` | 0 not water, 1 water |
-
-These 11 radar columns (13 with the optical ones) are the contract with the
-preprocessing job: `feature_names()` returns them in model order. A window
-uses only the pixels that exist, so it shrinks at a chip edge or next to
-missing radar instead of being padded. It never crosses into another chip, so
-the features can be computed one chip at a time.
+It reads the feature columns of the [pixel table](#pixel-table): 11 from the
+radar, or 13 with the two optical indices.
 
 ```python
-from floodmap.models.xgboost_model import feature_names, make_classifier, make_spark_classifier
+from floodmap.columns import feature_names
+from floodmap.models.xgboost_model import make_classifier, make_spark_classifier
 
 model = make_classifier()                       # single machine
 model.fit(table[list(feature_names())], table["label"])
@@ -147,6 +171,8 @@ loss is not dominated by the dry nine tenths of the pixels.
 |---|---|
 | `floodmap/data.py` | splits, chip reading, the valid-pixel rule |
 | `floodmap/normalize.py` | clipping and standardization |
+| `floodmap/columns.py` | column names of the pixel table |
+| `floodmap/features.py` | per-pixel features for the tabular models |
 | `floodmap/models/` | candidate models, one module each |
 | `scripts/` | command-line entry points |
 | `artifacts/` | small files every run shares, such as the normalization statistics |
