@@ -5,8 +5,8 @@ Machine Learning. The goal is a per-pixel water map for each Sentinel-1 chip of
 the [Sen1Floods11](https://github.com/cloudtostreet/Sen1Floods11) dataset, and
 from it a ranked list of the chips with the most flooding.
 
-This repository holds the project code. Data preprocessing, training and
-evaluation are not here yet.
+This repository holds the project code. The Spark preprocessing job, training
+and evaluation are not here yet.
 
 ## Setup
 
@@ -15,6 +15,46 @@ python -m venv .venv && source .venv/bin/activate   # Python 3.10+
 pip install -e ".[dev]"                             # add ",spark" for the Spark classifier
 pytest
 ```
+
+## Data
+
+```bash
+python scripts/download_data.py            # hand-labeled chips, about 1.9 GB
+python scripts/download_data.py --weak     # + weakly labeled Sentinel-1 chips and labels, about 7.4 GB
+```
+
+The files go to `~/data/sen1floods11`; set `SEN1FLOODS11_ROOT` to put them
+elsewhere. The folder mirrors the public bucket, so a copy made with
+`gsutil rsync` works too. `floodmap/data.py` reads it: `split_chips("train")`
+lists the chips of a split and `ChipReader` returns the rasters of a chip.
+
+| Split | Chips | Used for |
+|---|---|---|
+| `train` | 252 | fitting models |
+| `valid` | 89 | choosing between models and setting thresholds |
+| `test` | 90 | the final score, once |
+| `bolivia` | 15 | the final score on a flood no model has seen, once |
+| weakly labeled | 4,384 (4,160 outside Bolivia) | extra training data with automatic labels |
+
+| Raster | Contents |
+|---|---|
+| Sentinel-1 | 2 bands, VV and VH backscatter in dB; NaN where the radar has no data |
+| Sentinel-2 | 13 bands, B1 to B12 with B8A after B8; hand-labeled chips only by default |
+| Label | 1 water, 0 not water, -1 no data |
+| JRC permanent water | 1 where water is normally present; hand-labeled chips only |
+
+Three rules apply to every model, so that their scores can be compared:
+
+- **Valid pixels.** A pixel is used for training and scoring only if it has a
+  label (not -1) and both radar bands are present. The rule is
+  `floodmap.data.valid_mask`.
+- **Held-out data.** The test chips and the Bolivia event are not looked at
+  while models are being developed. The weakly labeled Bolivia chips are never
+  trained on; `weak_chips()` leaves them out.
+- **Normalization.** Each band is clipped to its 0.1 to 99.9 percentile range
+  and then standardized, with statistics taken from the training split only.
+  They are stored in `artifacts/norm_stats.json`, which
+  `scripts/compute_stats.py` rebuilds.
 
 ## Models
 
@@ -105,5 +145,9 @@ loss is not dominated by the dry nine tenths of the pixels.
 
 | Path | Purpose |
 |---|---|
+| `floodmap/data.py` | splits, chip reading, the valid-pixel rule |
+| `floodmap/normalize.py` | clipping and standardization |
 | `floodmap/models/` | candidate models, one module each |
-| `tests/` | unit tests, one file per model |
+| `scripts/` | command-line entry points |
+| `artifacts/` | small files every run shares, such as the normalization statistics |
+| `tests/` | unit tests; none of them needs the dataset |

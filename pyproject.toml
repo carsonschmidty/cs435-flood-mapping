@@ -9,6 +9,7 @@ description = "Large-scale flood mapping on Sen1Floods11 (CS435 term project)"
 requires-python = ">=3.10"
 dependencies = [
     "numpy",
+    "rasterio",
     "scikit-learn",
     "torch",
     "xgboost>=2.0",
