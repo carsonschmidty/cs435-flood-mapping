@@ -5,8 +5,8 @@ Machine Learning. The goal is a per-pixel water map for each Sentinel-1 chip of
 the [Sen1Floods11](https://github.com/cloudtostreet/Sen1Floods11) dataset, and
 from it a ranked list of the chips with the most flooding.
 
-This repository holds the project code. The Spark preprocessing job and
-U-Net training are not here yet.
+This repository holds the project code. The Spark preprocessing job, the
+remaining baselines and the dashboard are not here yet.
 
 ## Setup
 
@@ -212,7 +212,7 @@ the threshold with the best validation IoU, and writes a folder under
 |---|---|
 | `metrics.json` | settings, validation IoU, precision and recall, per-event breakdown, threshold sweep |
 | `chips_valid.csv` | one row per chip: true and predicted flooded area, IoU, mean uncertainty |
-| `model.json` | the trained model |
+| `model.json` or `best.pt` | the trained model |
 
 `--final` also scores the test chips and Bolivia. Use it once, for the model
 the team has chosen, and not while comparing models.
@@ -263,6 +263,33 @@ tables.
 - The saved `model.json` loads with plain XGBoost, so a model trained on the
   cluster can be used without Spark.
 
+### U-Net
+
+```bash
+python scripts/train_unet.py                    # Sentinel-1
+python scripts/train_unet.py --inputs s1s2      # Sentinel-1 + Sentinel-2
+```
+
+The network trains for 40 epochs on random 256 x 256 crops with flips and
+quarter turns, is scored on whole validation chips after every epoch, and the
+best epoch is kept. On one 16 GB GPU the Sentinel-1 run takes about 2 minutes
+and the Sentinel-1 + Sentinel-2 run about 9. `floodmap/segmentation.py` holds
+the chip dataset and `load_unet`, which rebuilds a trained network from
+`best.pt`.
+
+The weakly labeled chips (`download_data.py --weak`) can be used three ways:
+
+```bash
+python scripts/train_unet.py --train-on both                      # hand + weak chips in every epoch
+python scripts/train_unet.py --train-on weak --weak-per-epoch 0   # weak chips only, all of them
+python scripts/train_unet.py --init results/RUN/best.pt --lr 3e-4 --epochs 20   # fine-tune on hand labels
+```
+
+`--weak-labels` chooses the automatic labels: `s2index` (Sentinel-2 index
+thresholds, the default) or `otsu` (Sentinel-1 Otsu threshold). Validation
+always uses the hand-labeled chips. Give each of these runs its own `--out`
+folder.
+
 ### Reference results
 
 Validation split: 89 chips, 20.3 million scored pixels, 11.0% water. These are
@@ -270,7 +297,9 @@ what the commands above print, to check a setup against. One run each, seed 0.
 
 | Command | Inputs | IoU | Precision | Recall | Threshold | IoU at 0.5 |
 |---|---|---|---|---|---|---|
+| `train_unet.py --inputs s1s2` | Sentinel-1 + Sentinel-2 | 0.854 | 0.929 | 0.914 | 0.40 | 0.853 |
 | `train_xgboost.py --optical` | Sentinel-1 + NDWI, MNDWI | 0.829 | 0.898 | 0.916 | 0.85 | 0.747 |
+| `train_unet.py` | Sentinel-1 | 0.655 | 0.791 | 0.792 | 0.55 | 0.655 |
 | `train_xgboost.py` | Sentinel-1 | 0.606 | 0.790 | 0.722 | 0.80 | 0.487 |
 | `train_xgboost_spark.py` | Sentinel-1 | 0.606 | 0.788 | 0.724 | 0.80 | 0.486 |
 | `score_otsu.py` | Sentinel-1 | 0.507 | 0.634 | 0.716 | n/a | 0.507 |
@@ -282,9 +311,15 @@ what the commands above print, to check a setup against. One run each, seed 0.
 - The single-machine and Spark runs agree to within 0.001. They share the
   features and hyperparameters but not the code that trains or scores, so the
   match checks both.
-- Sentinel-2 adds about 0.2 IoU. Three cautions before leaning on that: the
-  hand labels were drawn with the optical image in view, no cloud mask is
-  applied yet, and optical imagery is often missing under cloud during a flood.
+- The U-Net figures are from the best epoch, chosen on the same chips they
+  are reported on, so they are a little high. The mean over the last 10 epochs
+  is 0.629 on Sentinel-1 and 0.847 with Sentinel-2.
+- Validation IoU moves by about 0.01 from one U-Net epoch to the next, so a
+  difference of 0.02 between two runs is not yet evidence of anything.
+- Sentinel-2 adds about 0.2 IoU to either model. Three cautions before leaning
+  on that: the hand labels were drawn with the optical image in view, no cloud
+  mask is applied yet, and optical imagery is often missing under cloud during
+  a flood.
 
 ## Layout
 
@@ -296,6 +331,7 @@ what the commands above print, to check a setup against. One run each, seed 0.
 | `floodmap/features.py` | per-pixel features for the tabular models |
 | `floodmap/metrics.py` | IoU, precision, recall, per-event and per-chip tables |
 | `floodmap/tabular.py` | pixel tables, XGBoost scoring of whole chips |
+| `floodmap/segmentation.py` | chip datasets, U-Net scoring of whole chips, checkpoint loading |
 | `floodmap/models/` | candidate models, one module each |
 | `scripts/` | command-line entry points |
 | `artifacts/` | small files every run shares, such as the normalization statistics |
