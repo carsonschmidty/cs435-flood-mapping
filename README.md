@@ -5,8 +5,8 @@ Machine Learning. The goal is a per-pixel water map for each Sentinel-1 chip of
 the [Sen1Floods11](https://github.com/cloudtostreet/Sen1Floods11) dataset, and
 from it a ranked list of the chips with the most flooding.
 
-This repository holds the project code. The Spark preprocessing job and the
-training scripts are not here yet.
+This repository holds the project code. The Spark preprocessing job and
+U-Net training are not here yet.
 
 ## Setup
 
@@ -202,6 +202,90 @@ The Otsu labels are a plain threshold on the radar image and need no training.
 They are the reference a trained model has to beat. Runs write to `results/`,
 which git ignores.
 
+## Training
+
+Each trainer fits on the training chips, scores every validation chip, picks
+the threshold with the best validation IoU, and writes a folder under
+`results/`:
+
+| File | Contents |
+|---|---|
+| `metrics.json` | settings, validation IoU, precision and recall, per-event breakdown, threshold sweep |
+| `chips_valid.csv` | one row per chip: true and predicted flooded area, IoU, mean uncertainty |
+| `model.json` | the trained model |
+
+`--final` also scores the test chips and Bolivia. Use it once, for the model
+the team has chosen, and not while comparing models.
+
+### XGBoost
+
+```bash
+python scripts/train_xgboost.py                 # Sentinel-1 features
+python scripts/train_xgboost.py --optical       # + NDWI and MNDWI
+```
+
+The model comes from `make_classifier`. The script samples 5 million training
+pixels from the chips, half of them water, and stops adding trees when the log
+loss on a sample of validation pixels stops improving. It takes under a minute
+with a GPU; `--device cpu` works without one. `--train-parquet DIR` trains on a
+pixel table instead of sampling the chips.
+
+### XGBoost on Spark
+
+```bash
+pip install -e ".[spark]"                       # also needs Java 17
+python scripts/export_pixel_table.py --split train --out ~/data/pixels/train   # 57.3M rows, 2.7 GB
+python scripts/export_pixel_table.py --split valid --out ~/data/pixels/valid   # 20.3M rows, 1.3 GB
+FRACTIONS='{"0": 0.0482, "1": 0.459}'
+spark-submit scripts/train_xgboost_spark.py --train ~/data/pixels/train --valid ~/data/pixels/valid --fractions "$FRACTIONS"
+spark-submit scripts/train_xgboost_spark.py --train ~/data/pixels/train --fractions "$FRACTIONS" --leave-one-event-out
+```
+
+`export_pixel_table.py` is a single-machine stand-in for the Spark
+preprocessing job. It writes the [pixel table](#pixel-table) with the same
+columns, partitioned by event, so it can also be used to check that job's
+output row for row. Once the job exists, point `--train` and `--valid` at its
+tables.
+
+- The model comes from `make_spark_classifier`, with the same hyperparameters
+  as the single-machine one.
+- Keep the tables unsampled and let `--fractions` do the sampling. It applies
+  `sampleBy` to the rows a model trains on and leaves every scored row alone.
+  Scoring a class-balanced table overstates precision and IoU, because most of
+  the dry pixels are missing from it. The fractions above give the same sample
+  as the single-machine script, about 5 million rows, half water; the exact
+  values are `sample_fractions` in `results/xgboost_s1/metrics.json`.
+- Scoring is one Spark aggregation to per-chip counts, so no pixel-level data
+  reaches the driver.
+- `--leave-one-event-out` trains one model per training event, on all the
+  other events, and scores it on every pixel of the event left out. It writes
+  `leave_one_event_out.json`.
+- The saved `model.json` loads with plain XGBoost, so a model trained on the
+  cluster can be used without Spark.
+
+### Reference results
+
+Validation split: 89 chips, 20.3 million scored pixels, 11.0% water. These are
+what the commands above print, to check a setup against. One run each, seed 0.
+
+| Command | Inputs | IoU | Precision | Recall | Threshold | IoU at 0.5 |
+|---|---|---|---|---|---|---|
+| `train_xgboost.py --optical` | Sentinel-1 + NDWI, MNDWI | 0.829 | 0.898 | 0.916 | 0.85 | 0.747 |
+| `train_xgboost.py` | Sentinel-1 | 0.606 | 0.790 | 0.722 | 0.80 | 0.487 |
+| `train_xgboost_spark.py` | Sentinel-1 | 0.606 | 0.788 | 0.724 | 0.80 | 0.486 |
+| `score_otsu.py` | Sentinel-1 | 0.507 | 0.634 | 0.716 | n/a | 0.507 |
+
+- The threshold matters for XGBoost. It trains on a class-balanced sample
+  (50% water against 9.5% in the training chips), so at 0.5 it predicts too
+  much water and scores below the Otsu reference. With the threshold chosen on
+  validation it gains 0.12 IoU.
+- The single-machine and Spark runs agree to within 0.001. They share the
+  features and hyperparameters but not the code that trains or scores, so the
+  match checks both.
+- Sentinel-2 adds about 0.2 IoU. Three cautions before leaning on that: the
+  hand labels were drawn with the optical image in view, no cloud mask is
+  applied yet, and optical imagery is often missing under cloud during a flood.
+
 ## Layout
 
 | Path | Purpose |
@@ -211,6 +295,7 @@ which git ignores.
 | `floodmap/columns.py` | column names of the pixel table |
 | `floodmap/features.py` | per-pixel features for the tabular models |
 | `floodmap/metrics.py` | IoU, precision, recall, per-event and per-chip tables |
+| `floodmap/tabular.py` | pixel tables, XGBoost scoring of whole chips |
 | `floodmap/models/` | candidate models, one module each |
 | `scripts/` | command-line entry points |
 | `artifacts/` | small files every run shares, such as the normalization statistics |
