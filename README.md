@@ -8,6 +8,11 @@ from it a ranked list of the chips with the most flooding.
 This repository holds the project code. The Spark preprocessing job, the
 remaining baselines and the dashboard are not here yet.
 
+- [docs/ROADMAP.md](docs/ROADMAP.md): the proposal as numbered steps, with what
+  is done and what is left.
+- [docs/PRESENTER_HANDBOOK.md](docs/PRESENTER_HANDBOOK.md): architecture,
+  decisions and a Q&A bank for presenting the project without reading the code.
+
 ## Setup
 
 ```bash
@@ -15,6 +20,8 @@ python -m venv .venv && source .venv/bin/activate   # Python 3.10+
 pip install -e ".[dev]"                             # add ",spark" for the Spark classifier
 pytest
 ```
+
+On macOS, XGBoost needs the OpenMP runtime: `brew install libomp`.
 
 ## Data
 
