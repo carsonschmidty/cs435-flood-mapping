@@ -118,9 +118,10 @@ water_probability = model.predict_proba(table[list(feature_names())])[:, 1]
 spark_model = make_spark_classifier(num_workers=8).fit(pixels)   # pixels: a Spark DataFrame
 ```
 
-Both constructors share one set of hyperparameters (`PARAMS`): 400 trees of
-depth 8, learning rate 0.1, histogram splits, each tree grown on 80% of the
-rows and 80% of the features.
+Both constructors share one set of hyperparameters (`PARAMS`): trees of depth
+8, learning rate 0.1, histogram splits, each tree grown on 80% of the rows and
+80% of the features. The default is 400 trees; the single-machine trainer
+stops earlier, when the validation loss stops improving.
 
 Water is about a tenth of the pixels. If the training rows are sampled to
 balance the classes, the predicted probabilities run high, and the cut-off
@@ -252,9 +253,10 @@ tables.
 - Keep the tables unsampled and let `--fractions` do the sampling. It applies
   `sampleBy` to the rows a model trains on and leaves every scored row alone.
   Scoring a class-balanced table overstates precision and IoU, because most of
-  the dry pixels are missing from it. The fractions above give the same sample
-  as the single-machine script, about 5 million rows, half water; the exact
-  values are `sample_fractions` in `results/xgboost_s1/metrics.json`.
+  the dry pixels are missing from it. The fractions above give a sample of the
+  size and mix the single-machine script uses, about 5 million rows, half
+  water; the exact values are `sample_fractions` in
+  `results/xgboost_s1/metrics.json`.
 - Scoring is one Spark aggregation to per-chip counts, so no pixel-level data
   reaches the driver.
 - `--leave-one-event-out` trains one model per training event, on all the
@@ -262,6 +264,9 @@ tables.
   `leave_one_event_out.json`.
 - The saved `model.json` loads with plain XGBoost, so a model trained on the
   cluster can be used without Spark.
+- These commands were run with Spark in local mode. On a cluster, the
+  `floodmap` package and XGBoost also have to be installed where the executors
+  run.
 
 ### U-Net
 
