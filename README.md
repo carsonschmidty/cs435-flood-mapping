@@ -5,8 +5,8 @@ Machine Learning. The goal is a per-pixel water map for each Sentinel-1 chip of
 the [Sen1Floods11](https://github.com/cloudtostreet/Sen1Floods11) dataset, and
 from it a ranked list of the chips with the most flooding.
 
-This repository holds the project code. The Spark preprocessing job, training
-and evaluation are not here yet.
+This repository holds the project code. The Spark preprocessing job and the
+training scripts are not here yet.
 
 ## Setup
 
@@ -165,6 +165,43 @@ pixels that have both a label and radar data; the rest do not count. The Dice
 term scores overlap with the true water rather than per-pixel error, so the
 loss is not dominated by the dry nine tenths of the pixels.
 
+## Scoring
+
+`floodmap/metrics.py` scores every model the same way, from its per-pixel water
+probabilities.
+
+- **IoU** is for the water class, pooled over pixels: TP / (TP + FP + FN)
+  summed over all scored chips. It is not a mean of per-chip IoUs, so it is not
+  directly comparable to the mean IoU in the Sen1Floods11 paper.
+- **Threshold.** A pixel is called water when its probability reaches a
+  threshold. Every threshold from 0.05 to 0.95 is scored in one pass and the
+  one with the best validation IoU is used.
+- **Flooded area** leaves out JRC permanent water, so a river in its normal
+  bed does not count as flood.
+- **Per event and per chip.** The same counts give IoU for each flood event
+  and a row per chip with its true and predicted flooded area and the mean
+  uncertainty of its predictions. That per-chip table is the input to the
+  triage list.
+
+```python
+from floodmap.metrics import score_chips
+
+scores = score_chips(predictions, reader)       # predictions: (chip id, probability map) pairs
+threshold = scores.best_threshold()
+scores.pooled(threshold).iou
+scores.per_event(threshold)                     # {event: counts with .iou, .precision, .recall}
+scores.chip_table(threshold)                    # one row per chip
+```
+
+```bash
+python scripts/score_otsu.py        # the dataset's own Otsu labels: validation IoU 0.507
+python scripts/compare_models.py    # Markdown table of every run under results/
+```
+
+The Otsu labels are a plain threshold on the radar image and need no training.
+They are the reference a trained model has to beat. Runs write to `results/`,
+which git ignores.
+
 ## Layout
 
 | Path | Purpose |
@@ -173,6 +210,7 @@ loss is not dominated by the dry nine tenths of the pixels.
 | `floodmap/normalize.py` | clipping and standardization |
 | `floodmap/columns.py` | column names of the pixel table |
 | `floodmap/features.py` | per-pixel features for the tabular models |
+| `floodmap/metrics.py` | IoU, precision, recall, per-event and per-chip tables |
 | `floodmap/models/` | candidate models, one module each |
 | `scripts/` | command-line entry points |
 | `artifacts/` | small files every run shares, such as the normalization statistics |

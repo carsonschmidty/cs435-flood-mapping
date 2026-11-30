@@ -13,3 +13,6 @@ data/
 spark-warehouse/
 metastore_db/
 derby.log
+
+# Run outputs: metrics, per-chip tables and trained models
+results/
