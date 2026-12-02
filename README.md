@@ -5,11 +5,15 @@ Machine Learning. The goal is a per-pixel water map for each Sentinel-1 chip of
 the [Sen1Floods11](https://github.com/cloudtostreet/Sen1Floods11) dataset, and
 from it a ranked list of the chips with the most flooding.
 
-This repository holds the project code. The Spark preprocessing job, the
-remaining baselines and the dashboard are not here yet.
+This repository holds the project code and reproduction instructions. The
+hand-labeled and Otsu weak-label Spark Parquet tables have been generated in
+HDFS; they are not included here. The remaining baselines and dashboard are
+not here yet.
 
 - [docs/ROADMAP.md](docs/ROADMAP.md): the proposal as numbered steps, with what
   is done and what is left.
+- [docs/REPRODUCING_PARQUET.md](docs/REPRODUCING_PARQUET.md): how to stage the
+  dataset in HDFS and recreate the hand-labeled and weak-label Parquet tables.
 - [docs/PRESENTER_HANDBOOK.md](docs/PRESENTER_HANDBOOK.md): architecture,
   decisions and a Q&A bank for presenting the project without reading the code.
 
@@ -28,6 +32,7 @@ On macOS, XGBoost needs the OpenMP runtime: `brew install libomp`.
 ```bash
 python scripts/download_data.py            # hand-labeled chips, about 1.9 GB
 python scripts/download_data.py --weak     # + weakly labeled Sentinel-1 chips and labels, about 7.4 GB
+python scripts/download_data.py --no-s2 --weak  # hand + weak data without hand-labeled optical rasters
 ```
 
 The files go to `~/data/sen1floods11`; set `SEN1FLOODS11_ROOT` to put them
@@ -244,16 +249,53 @@ pixel table instead of sampling the chips.
 pip install -e ".[spark]"                       # also needs Java 17
 python scripts/export_pixel_table.py --split train --out ~/data/pixels/train   # 57.3M rows, 2.7 GB
 python scripts/export_pixel_table.py --split valid --out ~/data/pixels/valid   # 20.3M rows, 1.3 GB
+zip -r floodmap.zip floodmap                    # ship the package to executors
+spark-submit --py-files floodmap.zip scripts/spark_ingest.py \
+  --input-root hdfs:///user/$USER/data/sen1floods11 \
+  --out hdfs:///user/$USER/data/floodmap/pixels/hand
 FRACTIONS='{"0": 0.0482, "1": 0.459}'
-spark-submit scripts/train_xgboost_spark.py --train ~/data/pixels/train --valid ~/data/pixels/valid --fractions "$FRACTIONS"
-spark-submit scripts/train_xgboost_spark.py --train ~/data/pixels/train --fractions "$FRACTIONS" --leave-one-event-out
+spark-submit scripts/train_xgboost_spark.py --train hdfs:///user/$USER/data/floodmap/pixels/hand/train --valid hdfs:///user/$USER/data/floodmap/pixels/hand/valid --fractions "$FRACTIONS"
+spark-submit scripts/train_xgboost_spark.py --train hdfs:///user/$USER/data/floodmap/pixels/hand/train --fractions "$FRACTIONS" --leave-one-event-out
 ```
 
 `export_pixel_table.py` is a single-machine stand-in for the Spark
 preprocessing job. It writes the [pixel table](#pixel-table) with the same
 columns, partitioned by event, so it can also be used to check that job's
-output row for row. Once the job exists, point `--train` and `--valid` at its
-tables.
+output row for row. `spark_ingest.py` reads the hand-labeled split CSVs from
+the HDFS dataset root, moves every Bolivia chip into the held-out `bolivia`
+output (even if a split CSV lists it elsewhere), and writes separate
+event-partitioned Parquet directories for `train`, `valid`, `test`, and
+`bolivia`. It decodes the HDFS GeoTIFF bytes with Rasterio on Spark executors.
+Use `--optical` to add NDWI/MNDWI; otherwise the job reads only Sentinel-1,
+labels, and JRC permanent water. The `floodmap` package must be available to
+executors, for example through `--py-files floodmap.zip` or an environment
+where it is installed. Executors also need the project's Python dependencies,
+including Rasterio and PyArrow. `--overwrite` is required to replace existing
+output.
+
+To export the weak chips, first download them with `--no-s2 --weak` if they
+are not already present, copy `v1.1/data/flood_events/WeaklyLabeled` into the
+same HDFS dataset root, then run one job per automatic-label source:
+
+```bash
+spark-submit --master yarn --deploy-mode client --py-files floodmap.zip \
+  scripts/spark_ingest.py \
+  --input-root hdfs:///user/$USER/data/sen1floods11 \
+  --out hdfs:///user/$USER/data/floodmap/pixels \
+  --splits weak --weak-labels otsu
+
+spark-submit --master yarn --deploy-mode client --py-files floodmap.zip \
+  scripts/spark_ingest.py \
+  --input-root hdfs:///user/$USER/data/sen1floods11 \
+  --out hdfs:///user/$USER/data/floodmap/pixels \
+  --splits weak --weak-labels s2index
+```
+
+These produce `weak_otsu` and `weak_s2index` Parquet directories respectively.
+Both exclude weak chips from Bolivia. Weak tables do not contain `perm_water`
+because the JRC mask is supplied only for hand-labeled chips. Run the two
+label-source jobs only if you want to compare both weak-label strategies; they
+are separate tables, not rows to concatenate as independent examples.
 
 - The model comes from `make_spark_classifier`, with the same hyperparameters
   as the single-machine one.

@@ -326,10 +326,11 @@ exactly what Spark parallelizes well. *Why Parquet:* compressed, column-based,
 Spark reads only what it needs, and every step writes a file so it can be
 rerun alone. *Why by event:* leave-one-event-out training reads whole folders.
 
-**D9. One chip per task with `mapInPandas`; features computed inside the chip.**
-*Why:* GeoTIFF decoding needs rasterio, which Spark cannot do natively, and
-the 3×3 and 7×7 windows only need pixels from the same chip. So no shuffle
-(no data moved between machines), which is the expensive part of Spark.
+**D9. One chip at a time with `mapInPandas`; features computed inside the chip.**
+*Why:* Spark reads the GeoTIFF bytes from HDFS in parallel and groups the
+rasters by chip for Rasterio to decode on an executor. This requires moving
+the chip's raster bytes to the same task; the 3×3 and 7×7 feature windows
+then need no pixel-level shuffle across chips.
 *Gave up:* windows at the chip edge are smaller (they shrink rather than pad).
 
 **D10. Balance classes for training with `sampleBy`; never for scoring.**
@@ -507,7 +508,7 @@ Raising these yourself shows you understand the work. Each has a short answer.
    against hand labels. Whether they still help is the main question.
 8. Items still open at the time of writing (see [ROADMAP.md](ROADMAP.md)):
    `RESULTS-TBD` remove each line as it is done.
-   - Spark ingest job and cluster run (A5, H1)
+   - Record Spark row counts and parity checks; optional S2-index weak table (A5, A8)
    - NDWI, logistic regression and random forest baselines (C2–C4)
    - Cloud mask (A6), EDA plots (B1–B4)
    - Triage list and dashboard (F1, G1)
@@ -609,13 +610,14 @@ per-event analysis never scans the other events.
 
 **Q18. What is mapInPandas and why use it? [D]**
 It runs ordinary Python on each partition in parallel. Spark cannot read
-GeoTIFFs itself, so each task opens one chip with rasterio, computes its
-features in numpy, and returns a table.
+GeoTIFFs itself, so Spark reads their HDFS bytes, groups the rasters by chip,
+and an executor decodes one chip at a time with rasterio, computes features
+in numpy, and returns a table.
 
 **Q19. Did you avoid shuffles? How? [D]**
-Yes. The window features only need pixels from the same chip, and one chip is
-one task, so no data moves between machines during feature building. Scoring
-groups by chip, a small aggregation.
+The ingest moves each chip's raster bytes to one executor so its bands and
+labels can be decoded together. After that, window features need no
+cross-chip/pixel shuffle. Scoring groups by chip, a small aggregation.
 
 **Q20. How do you handle class imbalance? [D]**
 Water is about 10% of pixels. For training, `sampleBy` keeps about 46% of water
