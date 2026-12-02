@@ -42,9 +42,9 @@ Status as of the audit on 2026-11-30 (commit `e297aae`).
 
 | # | Gap | Why it matters | Step |
 |---|---|---|---|
-| 1 | **No Spark preprocessing job.** `scripts/export_pixel_table.py` is a single-machine stand-in. | This is the "big data" part of a Big Data course. Expect questions on it. | A5, A8 |
-| 2 | **The 1.27-billion-row pixel table was never built.** The current tables hold the hand-labeled pixels only (57.3M train, 20.3M valid rows). | The proposal's size claim rests on it. | A5 |
-| 3 | **Spark has only run in local mode**, not on the CSU lab machines. | "We used a cluster" must be true before it is said. | H1 |
+| 1 | **Spark preprocessing has run on Frankfort.** Hand and Otsu weak-label tables are in HDFS; verified row counts, parity checks and detailed cluster metrics remain. | This is the "big data" part of a Big Data course. Expect questions on it. | A5, A8, H1 |
+| 2 | **The hand and Otsu weak-label Parquet tables have been generated, but final row counts and parity checks are not yet recorded.** | The proposal's scale claim needs verified row counts, not only file sizes. | A5, A8 |
+| 3 | **The Frankfort YARN run succeeded**, but executor/resource details and measured wall time still need to be recorded. | Report the actual cluster configuration rather than implying unmeasured scale benefits. | H1 |
 | 4 | **The main question has no answer yet:** do the 4,384 weakly labeled chips help? The code is ready (`--train-on both/weak`, `--init`); no runs are reported. | The proposal calls this "the main question". | D1–D4 |
 | 5 | **Baselines missing:** NDWI threshold, logistic regression, random forest (Spark MLlib). | Week 13 deliverable in the proposal. | C2–C4 |
 | 6 | **No Sentinel-2 cloud mask.** | Every claim about optical data is weaker without it. | A6 |
@@ -116,17 +116,18 @@ If time runs short, keep in this order: **A5 + H1** (the Big Data story),
 - **Done when:** `pytest tests/test_features.py` passes.
 - **Proposal:** §2 Data preprocessing 3
 
-#### A5 Spark ingest job: GeoTIFF chips to a Parquet pixel table ⬜
+#### A5 Spark ingest job: GeoTIFF chips to a Parquet pixel table 🟡
 - **Owner:** Carter, Vance
 - **Needs:** A1–A4
+- **Current status:** `scripts/spark_ingest.py` has generated the full hand-labeled tables and the Otsu weak table on HDFS; the S2-index weak-label table is optional and has not been reported. The hand outputs follow the CSV splits with Bolivia held out, and weak Bolivia chips are excluded. Observed HDFS sizes were 4.1 GB logical for hand and 43.9 GB for weak Otsu. Row counts and parity checks still need to be recorded.
 - **Do:**
-  1. Build a Spark DataFrame with one row per chip: `chip_id`, `event`, split name, and the paths of its rasters (S1, label, JRC, and S2 when used). Include the weak chips, with a `source` column (`hand` / `weak`).
-  2. Use `mapInPandas` with a function that, for each chip, reads the rasters with rasterio, calls `floodmap.features.pixel_features`, applies `floodmap.data.valid_mask`, and yields one pandas DataFrame with the columns in `floodmap/columns.py`. One chip per task, so the texture windows need no shuffle.
-  3. Write Parquet partitioned by `event` (and by `source` if useful), one output folder per split.
-  4. Ship `floodmap` and `artifacts/norm_stats.json` to the executors (`--py-files` or an installed package).
+  1. Build a Spark DataFrame from the hand-labeled split CSVs and HDFS GeoTIFF paths. Move every Bolivia chip into the held-out split. Enumerate weak chips from HDFS and exclude Bolivia.
+  2. Use Spark's `binaryFile` reader and `mapInPandas` to read each chip's rasters on an executor, call `floodmap.features.pixel_features`, apply `floodmap.data.valid_mask`, and yield the columns in `floodmap/columns.py`. Texture features stay within each chip. Weak labels can be selected as Otsu or S2-index; their outputs are separate.
+  3. Write Parquet partitioned by `event`, one output folder per split.
+  4. Ship `floodmap` to the executors (`--py-files` or an installed package); load normalization statistics on the driver and serialize them with the worker function.
   5. Log row counts, water share, and wall time per split.
-- **Output:** `scripts/spark_ingest.py`; Parquet tables for train, valid, test, bolivia, weak.
-- **Done when:** the train table has the same row count as `export_pixel_table.py --split train` (57.3M rows), and the hand + weak tables together are on the order of 1.2 billion rows before no-data is dropped.
+- **Output:** `scripts/spark_ingest.py`; hand Parquet tables for train, valid, test, and Bolivia, plus `weak_otsu` and/or `weak_s2index`.
+- **Done when:** record row counts for every output, verify the hand train count against `export_pixel_table.py --split train` (57.3M rows), and complete A8 parity checks. Generate `weak_s2index` only if comparing both weak-label sources.
 - **Proposal:** §2 Data integration, Data preprocessing 1
 
 #### A6 Sentinel-2 cloud flag ⬜
