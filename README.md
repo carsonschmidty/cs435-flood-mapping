@@ -254,8 +254,10 @@ spark-submit --py-files floodmap.zip scripts/spark_ingest.py \
   --input-root hdfs:///user/$USER/data/sen1floods11 \
   --out hdfs:///user/$USER/data/floodmap/pixels/hand
 FRACTIONS='{"0": 0.0482, "1": 0.459}'
-spark-submit scripts/train_xgboost_spark.py --train hdfs:///user/$USER/data/floodmap/pixels/hand/train --valid hdfs:///user/$USER/data/floodmap/pixels/hand/valid --fractions "$FRACTIONS"
-spark-submit scripts/train_xgboost_spark.py --train hdfs:///user/$USER/data/floodmap/pixels/hand/train --fractions "$FRACTIONS" --leave-one-event-out
+spark-submit --master yarn --deploy-mode client scripts/train_xgboost_spark.py \
+  --train hdfs:///user/$USER/data/floodmap/pixels/hand/train \
+  --valid hdfs:///user/$USER/data/floodmap/pixels/hand/valid \
+  --fractions "$FRACTIONS"
 ```
 
 `export_pixel_table.py` is a single-machine stand-in for the Spark
@@ -313,9 +315,80 @@ are separate tables, not rows to concatenate as independent examples.
   `leave_one_event_out.json`.
 - The saved `model.json` loads with plain XGBoost, so a model trained on the
   cluster can be used without Spark.
-- These commands were run with Spark in local mode. On a cluster, the
-  `floodmap` package and XGBoost also have to be installed where the executors
-  run.
+- The reference XGBoost scores were produced in local Spark mode. For the
+  cluster experiment commands below, run with YARN and ensure `floodmap`,
+  XGBoost, and its dependencies are available to the driver and executors.
+
+#### Hand/weak XGBoost experiments and Bolivia predictions
+
+The Spark trainer can allocate a fixed training budget by label and source.
+For example, `--train-rows 5000000 --water-share 0.5 --weak-share 0.25` targets
+5 million rows with a 50/50 water mix, one quarter sampled from the weak table
+and the rest from hand labels. Sampling is stratified independently within
+each source and class. Repeat each setting with several seeds and distinct
+`--out` paths. For an initial tuning search on hand-only data, try the six
+`--max-depth` / `--learning-rate` pairs from depths 4, 6, 8 and rates 0.05,
+0.1 at 400 rounds. Then try 200, 400, 800 rounds for the best pair. Keep
+`--min-child-weight` at 10 initially. Choose using validation IoU, then keep
+the selected hyperparameters fixed while measuring the effect of weak-data
+share.
+
+```bash
+HAND=hdfs:///user/$USER/data/floodmap/pixels/hand
+WEAK=hdfs:///user/$USER/data/floodmap/pixels/weak_otsu
+SPARK_PYTHON="$HOME/venvs/floodmap-ingest/bin/python"
+export PYSPARK_DRIVER_PYTHON="$SPARK_PYTHON"
+export PYSPARK_PYTHON="$SPARK_PYTHON"
+SPARK_ARGS=(
+  --master yarn --deploy-mode client
+  --num-executors 4 --executor-cores 4 --executor-memory 4G
+  --conf spark.executor.memoryOverhead=1G
+  --conf "spark.pyspark.python=$SPARK_PYTHON"
+  --py-files floodmap.zip
+)
+
+# Hand-only baseline; repeat with --seed 1 and --seed 2 in separate --out dirs.
+spark-submit "${SPARK_ARGS[@]}" scripts/train_xgboost_spark.py \
+  --train "$HAND/train" --valid "$HAND/valid" \
+  --train-rows 5000000 --water-share 0.5 \
+  --max-depth 6 --learning-rate 0.1 --rounds 400 \
+  --seed 0 --out results/xgb_hand_s0
+
+# One hand/weak mixture; sweep --weak-share 0.25, 0.5, 0.75 and repeat seeds.
+spark-submit "${SPARK_ARGS[@]}" scripts/train_xgboost_spark.py \
+  --train "$HAND/train" --weak-train "$WEAK" --valid "$HAND/valid" \
+  --train-rows 5000000 --water-share 0.5 --weak-share 0.5 \
+  --max-depth 6 --learning-rate 0.1 --rounds 400 \
+  --seed 0 --out results/xgb_weak50_s0
+```
+
+Only after choosing the final configuration on validation, score test and
+Bolivia at its validation-selected threshold and write Bolivia per-pixel
+probabilities for the dashboard:
+
+```bash
+spark-submit "${SPARK_ARGS[@]}" scripts/train_xgboost_spark.py \
+  --train "$HAND/train" --weak-train "$WEAK" \
+  --valid "$HAND/valid" --test "$HAND/test" --bolivia "$HAND/bolivia" \
+  --train-rows 5000000 --water-share 0.5 --weak-share 0.5 \
+  --max-depth 6 --learning-rate 0.1 --rounds 400 --seed 0 \
+  --out results/xgb_weak50_final \
+  --final \
+  --bolivia-predictions hdfs:///user/$USER/data/floodmap/predictions/bolivia/xgb_weak50
+```
+
+The predictions Parquet contains one row per valid evaluated pixel:
+`chip_id`, `event`, `row`, `col`, reference `label`, probability `p_water`,
+thresholded `pred_water`, and `perm_water` when available. It is intended for
+post-selection analysis and dashboard rendering; do not use Bolivia results
+to retune the model. The model and metrics are written under the local
+`--out` directory on the driver; copy that small directory to HDFS after the
+run if it needs to persist beyond the login-node workspace:
+
+```bash
+hadoop fs -mkdir -p "/user/$USER/data/floodmap/models"
+hadoop fs -put results/xgb_weak50_final "/user/$USER/data/floodmap/models/"
+```
 
 ### U-Net
 
