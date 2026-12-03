@@ -66,9 +66,6 @@ Status as of the audit on 2026-11-30 (commit `e297aae`).
 - The U-Net figures come from the best epoch picked on the same validation
   chips they are reported on, so they run slightly high (README, "Reference
   results").
-- All commits so far are from one team member. This roadmap and the
-  [presenter handbook](PRESENTER_HANDBOOK.md) exist so the rest of the team can
-  present it.
 
 ### Critical path
 
@@ -199,14 +196,9 @@ through `floodmap.metrics`, so `scripts/compare_models.py` lists it.
 #### C4 Random forest on Spark MLlib ⬜
 - Same as C3 with `RandomForestClassifier` (no scaler needed).
 
-<<<<<<< HEAD
 #### C5 XGBoost 🟡
 - Single-machine and Spark implementations exist; local validation IoU is 0.606 (radar) and 0.829 (radar + optical), agreeing within 0.001.
 - The Spark trainer supports controlled hand/weak source sampling, XGBoost parameter overrides, and explicit final scoring with optional per-pixel Bolivia predictions. Cluster baseline tuning and the fixed-budget Otsu weak-data sensitivity experiment are complete; final test/Bolivia scoring remains for E4. See `docs/XGBOOST_EXPERIMENTS.md`.
-=======
-#### C5 XGBoost ✅
-- One machine and Spark; validation IoU 0.606 (radar) and 0.829 (radar + optical). The two implementations agree within 0.001.
->>>>>>> origin/main
 
 #### C6 U-Net ✅
 - Validation IoU 0.655 (radar) and 0.854 (radar + optical).
@@ -238,7 +230,6 @@ because one-run differences under about 0.02 IoU are noise.
 
 - **Needs:** A1 with `--weak`; a GPU
 - **Done when:** a table answers "hand only vs hand + weak, radar only, IoU mean ± spread", with a one-line conclusion.
->>>>>>> origin/main
 - **Proposal:** §2 Candidate models ("This will be the main question")
 
 ### E. Model selection and final scoring
@@ -259,7 +250,7 @@ because one-run differences under about 0.02 IoU are noise.
 - Write down which model, which inputs (radar only or radar + optical), and why, in `docs/DECISIONS.md` or the handbook's decision log. Radar only is the honest choice for a flood product, because clouds hide optical imagery during floods.
 
 #### E4 Score test and Bolivia once ⬜
-- `python scripts/train_unet.py ... --final` (or `train_xgboost.py --final`). Run it once, after E3. Do not re-tune afterwards.
+- Run the selected model once after E3. For Spark XGBoost, use `scripts/train_xgboost_spark.py --final` with the validation-selected configuration and `--bolivia-predictions` to save per-pixel predictions for the dashboard. Do not re-tune afterwards.
 - **Done when:** test IoU, Bolivia IoU, per-event table, and flooded-area error are copied into the handbook's results section.
 
 ### F. Triage
