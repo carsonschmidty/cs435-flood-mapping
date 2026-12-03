@@ -154,6 +154,16 @@ heuristic flag rates. Bright surfaces may trigger the mask, and thinner
 clouds may escape it. The variation supports reporting optical models as a
 separate comparison and retaining radar-only results.
 
+A visual spot check used true-color imagery, B10 and mask overlays on eight
+train/validation chips from seven events, selected across flag rates and
+signal types. The bright cores in `Paraguay_198534` and `Mekong_293769` were
+mostly flagged. The mask picked up a strong B10 response at the edge of
+`Sri-Lanka_236030` and missed much of the faint streak farther into the
+chip. It also missed much of the probable thin cloud in `Ghana_128663` and
+flagged some bright surface-like areas in `Pakistan_1027214`. The clear-looking
+candidates `India_624341` and `Spain_8565131` received few or no flags.
+This check supports using the mask as a conservative optical screen.
+
 To rebuild the report from the local GeoTIFFs:
 
 ```bash
@@ -164,7 +174,11 @@ Optical Spark and local pixel tables carry a Boolean `cloud` field and store
 missing NDWI and MNDWI for flagged pixels. The radar inputs and valid-pixel
 denominator are preserved. Use freshly exported optical tables for training
 and scoring with the mask. Previously published optical model scores used
-unmasked features. This analysis ran locally. When regenerating the optical
+unmasked features. Local XGBoost's Parquet training path requires the A6
+`cloud` field so that its raster validation uses the same masking policy.
+For Spark XGBoost, use one consistent generation of the optical tables for
+all splits. The U-Net's whole-chip input path does not use these tabular indices.
+This analysis ran locally. When regenerating the optical
 development tables later, use `spark_ingest.py --optical --splits train valid`
 with a new output root and the matching Sentinel-2 and JRC inputs.
 

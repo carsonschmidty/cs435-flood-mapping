@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+import pytest
 
 from floodmap.columns import CLOUD_COLUMN, KEY_COLUMNS, LABEL_COLUMN, PERMANENT_COLUMN, feature_names
 from floodmap.models.xgboost_model import make_classifier
@@ -50,6 +51,21 @@ def test_class_fractions_give_the_requested_water_share(reader, stats):
     fractions = class_fractions(CHIPS, reader, rows=100, water_share=0.5)
     assert fractions[1] == min(1.0, 50 / n_water)
     assert fractions[0] == min(1.0, 50 / (len(everything) - n_water))
+
+
+def test_optical_training_table_requires_the_cloud_mask_contract(tmp_path, reader, stats):
+    table = sample_pixel_table(CHIPS, reader, stats, EVERY_PIXEL, optical=True)
+    masked = tmp_path / "masked.parquet"
+    legacy = tmp_path / "legacy.parquet"
+    table.to_parquet(masked, index=False)
+    table.drop(columns=CLOUD_COLUMN).to_parquet(legacy, index=False)
+
+    loaded = load_pixel_table(masked, optical=True)
+    assert len(loaded) == len(table)
+    assert list(loaded.columns) == [*KEY_COLUMNS, *feature_names(optical=True), LABEL_COLUMN]
+    assert loaded.loc[table[CLOUD_COLUMN], ["ndwi", "mndwi"]].isna().all().all()
+    with pytest.raises(ValueError, match="Optical training requires an A6 pixel table"):
+        load_pixel_table(legacy, optical=True)
 
 
 def test_chips_are_scored_as_probability_maps(reader, stats):

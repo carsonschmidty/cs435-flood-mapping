@@ -347,6 +347,8 @@ folder.
 
 ### Reference results
 
+The optical scores below predate the [B3 cloud flag](docs/EDA.md#b3-sentinel-2-cloud-flag).
+
 Validation split: 89 chips, 20.3 million scored pixels, 11.0% water. These are
 what the commands above print, to check a setup against. One run each, seed 0.
 
@@ -371,10 +373,10 @@ what the commands above print, to check a setup against. One run each, seed 0.
   is 0.629 on Sentinel-1 and 0.847 with Sentinel-2.
 - Validation IoU moves by about 0.01 from one U-Net epoch to the next, so a
   difference of 0.02 between two runs is not yet evidence of anything.
-- Sentinel-2 adds about 0.2 IoU to either model in the reference runs. The
-  hand labels were drawn with the optical image in view, cloud can obscure
-  optical imagery during a flood, and these runs used unmasked inputs. The
-  [B3 cloud flag](docs/EDA.md#b3-sentinel-2-cloud-flag) now masks tabular optical indices.
+- Sentinel-2 adds about 0.2 IoU to either model. Three cautions before leaning
+  on that: the hand labels were drawn with the optical image in view, no cloud
+  mask is applied yet, and optical imagery is often missing under cloud during
+  a flood.
 
 ## Layout
 

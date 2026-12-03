@@ -20,7 +20,6 @@ from __future__ import annotations
 KEY_COLUMNS = ("chip_id", "event", "row", "col")
 LABEL_COLUMN = "label"
 PERMANENT_COLUMN = "perm_water"
-CLOUD_COLUMN = "cloud"
 
 TEXTURE_WINDOWS = (3, 7)
 RADAR_FEATURES = ("vv", "vh", "vv_minus_vh")
@@ -28,6 +27,7 @@ TEXTURE_FEATURES = tuple(
     f"{band}_{stat}{window}" for window in TEXTURE_WINDOWS for band in ("vv", "vh") for stat in ("mean", "std")
 )
 OPTICAL_FEATURES = ("ndwi", "mndwi")
+CLOUD_COLUMN = "cloud"
 
 
 def feature_names(optical: bool = False) -> tuple[str, ...]:

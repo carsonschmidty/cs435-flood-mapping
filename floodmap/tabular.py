@@ -18,6 +18,7 @@ from typing import Iterator
 
 import numpy as np
 import pandas as pd
+import pyarrow.dataset as ds
 import xgboost as xgb
 
 from floodmap.columns import CLOUD_COLUMN, KEY_COLUMNS, LABEL_COLUMN, PERMANENT_COLUMN, feature_names
@@ -87,6 +88,8 @@ def sample_pixel_table(
 def load_pixel_table(path: Path, optical: bool = False) -> pd.DataFrame:
     """Read a Parquet pixel table (file or partitioned directory), dropping no-data rows."""
     columns = [*KEY_COLUMNS, *feature_names(optical), LABEL_COLUMN]
+    if optical and CLOUD_COLUMN not in ds.dataset(path, format="parquet", partitioning="hive").schema.names:
+        raise ValueError("Optical training requires an A6 pixel table with a cloud column. Re-export the training data.")
     table = pd.read_parquet(path, columns=columns)
     return table[table[LABEL_COLUMN] != -1].reset_index(drop=True)
 
