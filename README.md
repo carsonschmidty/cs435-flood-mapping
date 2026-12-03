@@ -216,6 +216,12 @@ The Otsu labels are a plain threshold on the radar image and need no training.
 They are the reference a trained model has to beat. Runs write to `results/`,
 which git ignores.
 
+When a setting is repeated with several seeds, end each run's folder name in
+`_s<seed>` (`--out results/unet_hand_s0`, `_s1`, ...). Then
+`python scripts/compare_models.py --seeds` prints one row per setting: mean
+IoU over the seeds, the standard deviation, and the lowest and highest run.
+`--results` points it at runs kept outside the repository.
+
 ## Training
 
 Each trainer fits on the training chips, scores every validation chip, picks
@@ -422,6 +428,20 @@ thresholds, the default) or `otsu` (Sentinel-1 Otsu threshold). Validation
 always uses the hand-labeled chips. Give each of these runs its own `--out`
 folder.
 
+For the one model chosen on validation, `--final` scores the test chips and
+Bolivia, and `--bolivia-predictions` also writes the Bolivia predictions for
+the dashboard:
+
+```bash
+python scripts/train_unet.py --final --bolivia-predictions predictions/bolivia_unet
+```
+
+The folder is Parquet partitioned by event, one row per valid pixel:
+`chip_id`, `event`, `row`, `col`, the reference `label`, the probability
+`p_water`, `pred_water` (1 where `p_water` is at or above the validation
+threshold) and `perm_water`. `floodmap/predictions.py` builds the same table
+from any model's probability maps. Do not use these rows to retune a model.
+
 ### Reference results
 
 The optical scores below predate the [B3 cloud flag](docs/EDA.md#b3-sentinel-2-cloud-flag).
@@ -450,6 +470,11 @@ what the commands above print, to check a setup against. One run each, seed 0.
   is 0.629 on Sentinel-1 and 0.847 with Sentinel-2.
 - Validation IoU moves by about 0.01 from one U-Net epoch to the next, so a
   difference of 0.02 between two runs is not yet evidence of anything.
+- Over six seeds the Sentinel-1 U-Net scores 0.652 on hand labels and 0.668
+  with weak chips added, trained against their S2-index labels (`--train-on
+  both --weak-labels s2index --weak-per-epoch 1008`). Its input stays
+  Sentinel-1 only. Otsu weak labels lower the score instead.
+  `docs/RESULTS.md` has the full comparison.
 - Sentinel-2 adds about 0.2 IoU to either model. Three cautions before leaning
   on that: the hand labels were drawn with the optical image in view, no cloud
   mask is applied yet, and optical imagery is often missing under cloud during
@@ -466,6 +491,7 @@ what the commands above print, to check a setup against. One run each, seed 0.
 | `floodmap/metrics.py` | IoU, precision, recall, per-event and per-chip tables |
 | `floodmap/tabular.py` | pixel tables, XGBoost scoring of whole chips |
 | `floodmap/segmentation.py` | chip datasets, U-Net scoring of whole chips, checkpoint loading |
+| `floodmap/predictions.py` | per-pixel prediction tables for the dashboard |
 | `floodmap/models/` | candidate models, one module each |
 | `scripts/` | command-line entry points |
 | `artifacts/` | small files every run shares, such as the normalization statistics |

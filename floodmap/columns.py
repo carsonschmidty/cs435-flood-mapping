@@ -13,6 +13,12 @@ the names are defined once, here, with nothing to import.
     perm_water                    JRC permanent water (hand-labeled chips only)
 
 floodmap/features.py computes the feature columns from a chip.
+
+A prediction table (floodmap/predictions.py) keeps the key, label and
+perm_water columns and replaces the features with two more:
+
+    p_water                       a model's water probability
+    pred_water                    1 where p_water is at or above the threshold
 """
 
 from __future__ import annotations
@@ -20,6 +26,8 @@ from __future__ import annotations
 KEY_COLUMNS = ("chip_id", "event", "row", "col")
 LABEL_COLUMN = "label"
 PERMANENT_COLUMN = "perm_water"
+PROBABILITY_COLUMN = "p_water"
+PREDICTION_COLUMN = "pred_water"
 
 TEXTURE_WINDOWS = (3, 7)
 RADAR_FEATURES = ("vv", "vh", "vv_minus_vh")
