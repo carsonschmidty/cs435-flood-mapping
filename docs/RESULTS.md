@@ -7,9 +7,20 @@ pixels, 11.0% water). The test chips and Bolivia have not been scored.
 ## U-Net and weak labels, Sentinel-1 only
 
 **Question.** The dataset has 252 hand-labeled training chips and 4,160
-weakly labeled ones outside Bolivia, with two kinds of automatic label: `otsu`
-(a threshold on the radar image) and `s2index` (thresholds on Sentinel-2 water
-indices). Do the weak chips help a radar-only U-Net?
+weakly labeled ones outside Bolivia. Each weak chip ships with two automatic
+label rasters, both made by the dataset's authors:
+
+| Name here | Label raster | How it was made |
+|---|---|---|
+| `otsu` | `S1OtsuLabelWeak` | a threshold on the radar image |
+| `s2index` | `S2IndexLabelWeak` | thresholds on Sentinel-2 water indices |
+
+Do the weak chips help a radar-only U-Net?
+
+**The model's input is the same in every run below: the two Sentinel-1 bands,
+VV and VH.** `otsu` and `s2index` only choose which label raster a weak chip
+is trained against. No Sentinel-2 imagery reaches the model; Sentinel-2 was
+used by the dataset's authors to draw the `s2index` labels, and nowhere else.
 
 **Short answer.**
 
@@ -72,9 +83,9 @@ python scripts/train_unet.py --seed 0 --train-on weak --weak-labels s2index --we
   on it learns to reproduce that threshold. Trained on Otsu labels alone the
   network still beats the labels it was taught from (0.562 against 0.507 for
   `score_otsu.py`), but hand labels are worth far more.
-- **S2-index.** Every share stays within 0.008 of hand only. These labels come
-  from the optical image, so they carry information the radar threshold does
-  not. Training gets less steady as the share rises: the spread between seeds
+- **S2-index.** Every share stays within 0.008 of hand only. These labels were
+  drawn from the optical image, so they tell the radar-only model something a
+  radar threshold cannot. Training gets less steady as the share rises: the spread between seeds
   grows, and with no hand labels at all the last-10-epoch mean drops to 0.600.
 - A model trained on S2-index labels alone still needs hand labels to pick its
   epoch and threshold, which is how the 0.644 was obtained.
@@ -134,7 +145,8 @@ threshold.
   per epoch: `--train-on both --weak-labels s2index --weak-per-epoch 1008`.
 - For any model, weak data should mean the S2-index labels. A pixel table of
   the Otsu weak chips is likely to lower the score of a tabular model in the
-  same way.
+  same way. `scripts/spark_ingest.py --splits weak --weak-labels s2index`
+  writes the same radar features with the S2-index label column.
 - The code trains on weak chips with Sentinel-1 only, so none of this has
   been tested for the Sentinel-1 + Sentinel-2 U-Net.
 - Still open: leave-one-event-out for the U-Net, and the final score on the
