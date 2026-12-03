@@ -47,8 +47,8 @@ Status as of the audit on 2026-11-30 (commit `e297aae`).
 | 3 | **The Frankfort YARN run succeeded**, but executor/resource details and measured wall time still need to be recorded. | Report the actual cluster configuration rather than implying unmeasured scale benefits. | H1 |
 | 4 | **The main question has no answer yet:** do the 4,384 weakly labeled chips help? The code is ready (`--train-on both/weak`, `--init`); no runs are reported. | The proposal calls this "the main question". | D1–D4 |
 | 5 | **Baselines missing:** NDWI threshold, logistic regression, random forest (Spark MLlib). | Week 13 deliverable in the proposal. | C2–C4 |
-| 6 | **No Sentinel-2 cloud mask.** | Every claim about optical data is weaker without it. | A6 |
-| 7 | **B1/B2 development-set EDA is verified on the CSU Spark cluster.** Cloud share and the remaining weak-label analysis are still open. | The proposal says EDA sets the sampling rates and clip thresholds. | B1–B4 |
+| 6 | **A6 cloud flag and local B3 event shares are verified for the development splits.** Regenerate optical tables and rerun optical model comparisons before reporting masked-feature scores. | The flag is a heuristic based on the training reflectance distribution. | A6, B3 |
+| 7 | **B1/B2 development-set EDA is verified on the CSU Spark cluster.** B3 cloud shares were measured locally, and the remaining weak-label analysis is open. | The proposal says EDA sets the sampling rates and clip thresholds. | B1–B4 |
 | 8 | **No triage list or dashboard.** The per-chip table exists; ranking, flagging and the Streamlit app do not. | This is what the end user would see. | F1–F2, G1 |
 | 9 | **One seed per run.** U-Net validation IoU moves about 0.01 per epoch. | A 0.02 gap between two models is not yet evidence. | D4, E2 |
 | 10 | **Final test and Bolivia scores not run** (correctly held back). | Needed for the report; run once. | E4 |
@@ -130,10 +130,10 @@ If time runs short, keep in this order: **A5 + H1** (the Big Data story),
 - **Done when:** record row counts for every output, verify the hand train count against `export_pixel_table.py --split train` (57.3M rows), and complete A8 parity checks. Generate `weak_s2index` only if comparing both weak-label sources.
 - **Proposal:** §2 Data integration, Data preprocessing 1
 
-#### A6 Sentinel-2 cloud flag ⬜
+#### A6 Sentinel-2 cloud flag ✅
 - **Owner:** Carter, Vance
 - **Needs:** A5
-- **Current status:** The optical hand imagery is absent from the B1/B2 staged inputs. Stage Sentinel-2 hand train/validation rasters for B3, inspect visible/cirrus distributions and candidate masks, then choose and validate A6 cutoffs on those development splits.
+- **Current status:** The flag masks optical indices and is emitted by both pixel-table writers. The [B3 report](EDA.md#b3-sentinel-2-cloud-flag) records the training cutoffs and per-event train/validation shares. Checks covered synthetic rasters and local/worker output parity. Optical inputs were downloaded locally and no cluster table was regenerated.
 - **Do:** flag a pixel as cloud when it is bright in the visible bands and/or high in the cirrus band (B10). Pick the cut-offs from the EDA (B3) and write them down with the reason. Set `ndwi` and `mndwi` to missing on flagged pixels. Add a `cloud` column.
 - **Output:** a function in `floodmap/features.py` with a test; the `cloud` column in the pixel table.
 - **Done when:** a test shows a bright synthetic pixel is flagged and its optical features are NaN; the share of flagged pixels per event is reported.
@@ -179,9 +179,10 @@ provenance, logs, and local parity checks.
   committed local reference. The plots regenerated from Spark outputs match
   the figures under `figures/eda/` byte for byte.
 
-#### B3 Share of Sentinel-2 pixels flagged as cloud ⬜
+#### B3 Share of Sentinel-2 pixels flagged as cloud ✅ (local)
 - **Needs:** A6
 - **Done when:** a per-event table of cloud share, used to justify (or not) the optical models.
+- **Evidence:** [Per-event shares](../artifacts/eda/b3_cloud_by_event.csv) cover the 10 development events.
 
 #### B4 How noisy are the weak labels? 🟡
 - **Needs:** A1

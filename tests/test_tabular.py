@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from floodmap.columns import KEY_COLUMNS, LABEL_COLUMN, PERMANENT_COLUMN, feature_names
+from floodmap.columns import CLOUD_COLUMN, KEY_COLUMNS, LABEL_COLUMN, PERMANENT_COLUMN, feature_names
 from floodmap.models.xgboost_model import make_classifier
 from floodmap.tabular import class_fractions, load_pixel_table, predict_chips, sample_pixel_table
 
@@ -36,7 +36,12 @@ def test_sampled_table_follows_the_column_contract(reader, stats):
     assert not ((table["row"] == 0) & (table["col"] == 0)).any()  # the pixel without radar
 
     with_optical = sample_pixel_table(CHIPS, reader, stats, EVERY_PIXEL, optical=True)
-    assert {"ndwi", "mndwi"} <= set(with_optical.columns)
+    assert {"ndwi", "mndwi", CLOUD_COLUMN} <= set(with_optical.columns)
+    assert len(with_optical) == len(table)
+    cloud = with_optical[CLOUD_COLUMN]
+    assert cloud.any() and (~cloud).any()
+    assert with_optical.loc[cloud, ["ndwi", "mndwi"]].isna().all().all()
+    assert with_optical.loc[~cloud, ["ndwi", "mndwi"]].notna().all().all()
 
 
 def test_class_fractions_give_the_requested_water_share(reader, stats):

@@ -85,6 +85,7 @@ of every feature. Readers ignore any other columns.
 | `vv_minus_vh` | float | `vv - vh` |
 | `{vv,vh}_{mean,std}{3,7}` | float | mean and standard deviation over a 3 x 3 or 7 x 7 window, 8 columns |
 | `ndwi`, `mndwi` | float | `(B3 - B8) / (B3 + B8)` and `(B3 - B11) / (B3 + B11)`; optional, needs Sentinel-2 |
+| `cloud` | bool | Optical tables only. Flagged rows retain their radar features and have missing `ndwi` and `mndwi`. |
 | `label` | int | 0 not water, 1 water |
 | `perm_water` | bool | JRC permanent water; hand-labeled chips only |
 
@@ -370,10 +371,10 @@ what the commands above print, to check a setup against. One run each, seed 0.
   is 0.629 on Sentinel-1 and 0.847 with Sentinel-2.
 - Validation IoU moves by about 0.01 from one U-Net epoch to the next, so a
   difference of 0.02 between two runs is not yet evidence of anything.
-- Sentinel-2 adds about 0.2 IoU to either model. Three cautions before leaning
-  on that: the hand labels were drawn with the optical image in view, no cloud
-  mask is applied yet, and optical imagery is often missing under cloud during
-  a flood.
+- Sentinel-2 adds about 0.2 IoU to either model in the reference runs. The
+  hand labels were drawn with the optical image in view, cloud can obscure
+  optical imagery during a flood, and these runs used unmasked inputs. The
+  [B3 cloud flag](docs/EDA.md#b3-sentinel-2-cloud-flag) now masks tabular optical indices.
 
 ## Layout
 

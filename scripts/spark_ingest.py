@@ -156,9 +156,9 @@ def _read_chip_batches(
     import pandas as pd
     from rasterio.io import MemoryFile
 
-    from floodmap.columns import LABEL_COLUMN, PERMANENT_COLUMN, feature_names
+    from floodmap.columns import CLOUD_COLUMN, LABEL_COLUMN, PERMANENT_COLUMN, feature_names
     from floodmap.data import valid_mask
-    from floodmap.features import pixel_features
+    from floodmap.features import cloud_mask, pixel_features
 
     names = feature_names(optical)
 
@@ -189,7 +189,8 @@ def _read_chip_batches(
         if not rows.size:
             return None
 
-        features = pixel_features(s1, stats, s2)
+        cloud = cloud_mask(s2) if s2 is not None else None
+        features = pixel_features(s1, stats, s2, cloud=cloud)
         output = {
             "chip_id": np.full(rows.size, chip_id, dtype=object),
             "event": np.full(rows.size, event, dtype=object),
@@ -198,6 +199,8 @@ def _read_chip_batches(
         }
         output.update({name: features[index, rows, cols] for index, name in enumerate(names)})
         output[LABEL_COLUMN] = label[rows, cols]
+        if cloud is not None:
+            output[CLOUD_COLUMN] = cloud[rows, cols]
         if permanent is not None:
             output[PERMANENT_COLUMN] = permanent[rows, cols]
         return pd.DataFrame(output)
@@ -234,7 +237,7 @@ def _output_schema(optical: bool, weak: bool):
         StructType,
     )
 
-    from floodmap.columns import LABEL_COLUMN, PERMANENT_COLUMN, feature_names
+    from floodmap.columns import CLOUD_COLUMN, LABEL_COLUMN, PERMANENT_COLUMN, feature_names
 
     fields = [
         StructField("chip_id", StringType(), False),
@@ -244,6 +247,8 @@ def _output_schema(optical: bool, weak: bool):
     ]
     fields.extend(StructField(name, FloatType(), True) for name in feature_names(optical))
     fields.append(StructField(LABEL_COLUMN, ByteType(), False))
+    if optical:
+        fields.append(StructField(CLOUD_COLUMN, BooleanType(), False))
     if not weak:
         fields.append(StructField(PERMANENT_COLUMN, BooleanType(), False))
     return StructType(fields)

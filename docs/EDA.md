@@ -132,6 +132,42 @@ and both bands side by side in `figures/eda/b2_backscatter_by_class.png`.
   14–73% of each train event's water pixels have VV above -15 dB. These are
   the pixels a backscatter threshold cannot get right.
 
+## B3: Sentinel-2 cloud flag
+
+The report uses the 341 hand-labeled development chips from Sen1Floods11
+v1.1. For each event and split, the denominator is the valid radar-and-label
+pixel count used by the pixel table. Test and Bolivia are excluded. The
+per-event output is [b3_cloud_by_event.csv](../artifacts/eda/b3_cloud_by_event.csv).
+
+On train, the 99th percentiles of the dimmest visible band (minimum of B2,
+B3 and B4) and B10 cirrus were 2,206 and 859. The mask rounds those cutoffs up
+to 2,300 and 900 in the source's reflectance units (0.23 and 0.09). The
+visible rule requires all three bands to be bright. A strong B10 return can
+flag a pixel on its own. This rule targets the upper tail of each training
+distribution and retains the same cutoffs when reporting validation.
+
+The mask flagged 866,151 of 57,279,257 train pixels (1.51%) and 116,924 of
+20,274,154 validation pixels (0.58%). Event shares vary. For example, the
+mask flagged 6.40% of Paraguay training pixels and 6.28% of Pakistan
+validation pixels. Sen1Floods11 has no optical QA mask, so these are
+heuristic flag rates. Bright surfaces may trigger the mask, and thinner
+clouds may escape it. The variation supports reporting optical models as a
+separate comparison and retaining radar-only results.
+
+To rebuild the report from the local GeoTIFFs:
+
+```bash
+python -m scripts.eda_cloud
+```
+
+Optical Spark and local pixel tables carry a Boolean `cloud` field and store
+missing NDWI and MNDWI for flagged pixels. The radar inputs and valid-pixel
+denominator are preserved. Use freshly exported optical tables for training
+and scoring with the mask. Previously published optical model scores used
+unmasked features. This analysis ran locally. When regenerating the optical
+development tables later, use `spark_ingest.py --optical --splits train valid`
+with a new output root and the matching Sentinel-2 and JRC inputs.
+
 ## Verified standalone run
 
 Both runs used Spark 4.1.1 on the CSU Beijing standalone cluster with source
