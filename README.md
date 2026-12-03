@@ -215,6 +215,12 @@ The Otsu labels are a plain threshold on the radar image and need no training.
 They are the reference a trained model has to beat. Runs write to `results/`,
 which git ignores.
 
+When a setting is repeated with several seeds, end each run's folder name in
+`_s<seed>` (`--out results/unet_hand_s0`, `_s1`, ...). Then
+`python scripts/compare_models.py --seeds` prints one row per setting: mean
+IoU over the seeds, the standard deviation, and the lowest and highest run.
+`--results` points it at runs kept outside the repository.
+
 ## Training
 
 Each trainer fits on the training chips, scores every validation chip, picks
