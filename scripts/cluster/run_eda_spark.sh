@@ -43,4 +43,4 @@ spark-submit \
   --py-files floodmap.zip \
   scripts/eda_spark.py --input-root "$INPUT" --out "$OUT" 2>&1 | tee "$OUT.log"
 
-"$PY" scripts/compare_eda.py artifacts/eda "$OUT"
+"$PY" -m scripts.compare_eda artifacts/eda "$OUT"

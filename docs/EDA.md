@@ -132,6 +132,40 @@ and both bands side by side in `figures/eda/b2_backscatter_by_class.png`.
   14–73% of each train event's water pixels have VV above -15 dB. These are
   the pixels a backscatter threshold cannot get right.
 
+## Verified standalone run
+
+Both runs used Spark 4.1.1 on the CSU Beijing standalone cluster with source
+commit `91bb5b79100e3c5edd86e7b759c311b1e327daec`. Each executor used one
+core and 1 GiB of heap. The elapsed times come from the job provenance and
+cover Spark EDA processing through CSV generation.
+
+| Run | Chips (train / valid) | Executors / hosts | Partitions | Elapsed | Spark application | CSV parity |
+|---|---:|---:|---:|---:|---|---|
+| [Smoke](../artifacts/eda/spark/smoke/) | 8 / 8 | 2 / 2 | 8 | 10.1 s | `app-20261202235742-0014` | 6 tables, 6,438 rows, zero differences |
+| [Full](../artifacts/eda/spark/full/) | 252 / 89 | 4 / 3 | 16 | 17.1 s | `app-20261202235809-0015` | 6 tables, 6,779 rows, zero differences |
+
+The smoke inputs included one all-invalid chip per split and were compared
+with a local run of the same subset. The full inputs contained 682 GeoTIFFs
+and two split CSVs. All 684 files matched their local source SHA-256 digests
+before staging, and the HDFS split files matched the committed local run's
+split hashes. The full run matched the committed local CSVs with
+`scripts/compare_eda.py` at the default tolerance. All five plots regenerated
+from the Spark CSVs matched the committed PNGs byte for byte.
+
+The [verification artifacts](../artifacts/eda/spark/) include both sets of
+Spark CSVs, source and run provenance, bundle and file checksums, and the
+execution logs. The logs record the exact submission commands. The full job
+read `/user/carter64/data/sen1floods11/v1.1` in HDFS. The smoke job used
+a separate path. B1 covers all 10 development events. Bolivia is the 11th
+event and remains reserved for E4.
+
+To recheck the committed full results and regenerate the figures:
+
+```bash
+python -m scripts.compare_eda artifacts/eda artifacts/eda/spark/full
+python -m scripts.plot_eda --data artifacts/eda/spark/full --out /tmp/eda_spark_figures
+```
+
 ## Spark aggregation
 
 `scripts/eda_spark.py` produces the same six CSV files with Spark, and
@@ -187,8 +221,11 @@ scripts/cluster/pack_eda_inputs.sh ~/data/sen1floods11 sen1floods11_eda_inputs.t
 `scripts/cluster/check_env.sh` is a read-only check of Java, Spark, the
 Python packages (numpy, pandas, pyarrow, rasterio, pyspark) and HDFS.
 `scripts/cluster/run_eda_spark.sh` runs the tests in local mode (`test`),
-a 2-core job (`smoke`) or the full job (`full`), then the comparison. It sizes
-executors for one-core, 2 GB workers: one 1 GB executor per worker.
+a 2-core job (`smoke`) or the full job (`full`), then the comparison against
+the committed full-input reference. Both cluster modes read the configured
+input root. The verified 16-chip smoke test used a separate input root and
+matching local reference, as recorded in its log. The runner sizes executors
+for one-core, 2 GB workers with one 1 GB executor per worker.
 Commands are in "Deployment" below.
 
 ### Deployment

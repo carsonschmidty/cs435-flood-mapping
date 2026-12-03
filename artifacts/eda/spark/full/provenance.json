@@ -1,0 +1,42 @@
+{
+ "roadmap_steps": [
+  "B1",
+  "B2"
+ ],
+ "engine": "spark",
+ "source_commit": "91bb5b79100e3c5edd86e7b759c311b1e327daec",
+ "input_root": "hdfs://beijing.cs.colostate.edu:30161/user/carter64/data/sen1floods11",
+ "inputs": "HandLabeled/S1Hand and HandLabeled/LabelHand GeoTIFFs and the split files, read with binaryFile",
+ "geotiffs_read": 682,
+ "split_files_sha256": {
+  "train": "57be4dc440bf8a526effa77e06d4b8cb7a8484589c0bffa201d8e0f49e994beb",
+  "valid": "04999b82b93e393c32a54ac85b2bf8a18b671f7a6f43a9478b340e8a9b9647fb"
+ },
+ "splits": [
+  "train",
+  "valid"
+ ],
+ "chips": {
+  "train": 252,
+  "valid": 89
+ },
+ "excluded": "test split and the held-out Bolivia event",
+ "sampling": "none: every pixel of every chip in the splits",
+ "validity_rule": "floodmap.data.valid_mask: label != -1 and both radar bands finite",
+ "b2_histogram": {
+  "lo_db": -60.0,
+  "hi_db": 20.0,
+  "step_db": 0.1
+ },
+ "spark": {
+  "version": "4.1.1",
+  "master": "spark://beijing.cs.colostate.edu:30176",
+  "executors_seen": 4,
+  "default_parallelism": 4,
+  "partitions": 16,
+  "app_id": "app-20261202235809-0015"
+ },
+ "command": "spark-submit scripts/eda_spark.py --input-root hdfs://beijing.cs.colostate.edu:30161/user/carter64/data/sen1floods11 --out results/eda_spark_full --partitions 16",
+ "python": "3.13.5",
+ "seconds": 17.1
+}

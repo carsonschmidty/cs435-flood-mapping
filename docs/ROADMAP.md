@@ -48,7 +48,7 @@ Status as of the audit on 2026-11-30 (commit `e297aae`).
 | 4 | **The main question has no answer yet:** do the 4,384 weakly labeled chips help? The code is ready (`--train-on both/weak`, `--init`); no runs are reported. | The proposal calls this "the main question". | D1–D4 |
 | 5 | **Baselines missing:** NDWI threshold, logistic regression, random forest (Spark MLlib). | Week 13 deliverable in the proposal. | C2–C4 |
 | 6 | **No Sentinel-2 cloud mask.** | Every claim about optical data is weaker without it. | A6 |
-| 7 | **No exploratory data analysis** (plots of water share, no-data rate, backscatter by class, cloud share). | The proposal says EDA sets the sampling rates and clip thresholds. | B1–B4 |
+| 7 | **B1/B2 development-set EDA is verified on the CSU Spark cluster.** Cloud share and the remaining weak-label analysis are still open. | The proposal says EDA sets the sampling rates and clip thresholds. | B1–B4 |
 | 8 | **No triage list or dashboard.** The per-chip table exists; ranking, flagging and the Streamlit app do not. | This is what the end user would see. | F1–F2, G1 |
 | 9 | **One seed per run.** U-Net validation IoU moves about 0.01 per epoch. | A 0.02 gap between two models is not yet evidence. | D4, E2 |
 | 10 | **Final test and Bolivia scores not run** (correctly held back). | Needed for the report; run once. | E4 |
@@ -155,16 +155,24 @@ If time runs short, keep in this order: **A5 + H1** (the Big Data story),
 
 ### B. Exploratory data analysis
 
-All B steps: aggregate with Spark on the pixel table (A5), then plot the small
-result with matplotlib. Save the plots under `figures/eda/`.
+Use Spark for distributed aggregation, then plot the small result with
+matplotlib under `figures/eda/`. B1/B2 read source GeoTIFFs from HDFS because
+the A5 pixel table omits invalid pixels and clips backscatter. The
+[EDA run record](EDA.md#verified-standalone-run) links the resulting tables,
+provenance, logs, and local parity checks.
 
-#### B1 Water share and no-data rate per event ⬜
-- **Needs:** A5
-- **Done when:** one bar chart per measure, 11 events; numbers also saved as CSV.
+#### B1 Water share and no-data rate per event ✅ (train/validation)
+- **Done:** one bar chart per measure and CSVs covering all 10 train/validation
+  events. The original 11-event target includes Bolivia, which remains
+  reserved for E4. Add its descriptive summary after final scoring.
+- **Verification:** the standalone Spark output matches the committed local
+  reference for all 341 chips, including all-invalid chips.
 
-#### B2 VV and VH distributions for water and not water ⬜
-- **Needs:** A5
+#### B2 VV and VH distributions for water and not water ✅
 - **Done when:** overlaid histograms for each band show how well a single threshold separates the classes. This plot explains why Otsu works at all.
+- **Verification:** Spark histogram, summary, and threshold tables match the
+  committed local reference. The plots regenerated from Spark outputs match
+  the figures under `figures/eda/` byte for byte.
 
 #### B3 Share of Sentinel-2 pixels flagged as cloud ⬜
 - **Needs:** A6

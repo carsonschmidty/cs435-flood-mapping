@@ -1,0 +1,5 @@
+Registered workers: 4, free cores: 4, memory used/registered MiB: 0/8192
+Traceback (most recent call last):
+  File "/s/bach/l/under/carter64/cs435-eda-91bb5b7/scripts/eda_counts.py", line 32, in <module>
+    from floodmap.data import SPLIT_DIR, SPLIT_FILES, ChipReader, data_root, split_chips
+ModuleNotFoundError: No module named 'floodmap'

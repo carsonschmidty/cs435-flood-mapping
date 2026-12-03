@@ -1,0 +1,5 @@
+split,event,chips,chips_without_valid,pixels,unlabeled,radar_missing,radar_missing_labeled,invalid,valid,water,not_water,water_frac,nodata_frac,unlabeled_frac,radar_missing_labeled_frac
+train,Ghana,1,1,262144,262144,0,0,262144,0,0,0,nan,1,1,0
+train,India,7,0,1835008,89159,735,735,89894,1745114,106275,1638839,0.0608986,0.0489883,0.0485878,0.000400543
+valid,Ghana,1,1,262144,262144,0,0,262144,0,0,0,nan,1,1,0
+valid,India,7,0,1835008,460790,208135,17469,478259,1356749,190242,1166507,0.140219,0.26063,0.251111,0.00951985
