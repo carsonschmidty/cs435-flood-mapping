@@ -182,3 +182,24 @@ def test_counts_script_refuses_held_out_splits(monkeypatch):
         monkeypatch.setattr(sys, "argv", ["eda_counts.py", "--splits", "train", split])
         with pytest.raises(SystemExit):
             eda_counts.main()
+
+
+def test_counts_script_runs_from_a_git_archive_without_git(root, tmp_path, monkeypatch):
+    """A `git archive` deployment has no .git, only SOURCE_COMMIT; provenance takes the commit from it."""
+    from scripts import eda_counts
+
+    deployed = tmp_path / "cs435-eda"  # outside any repository
+    deployed.mkdir()
+    (deployed / "SOURCE_COMMIT").write_text("b66a74c32788a46f132d4fbcb45dc2b109555c9c\n")
+    monkeypatch.setattr(eda_counts, "REPO", deployed)
+    out = tmp_path / "eda"
+    monkeypatch.setattr(sys, "argv", ["eda_counts.py", "--root", str(root), "--out", str(out)])
+    assert eda_counts.main() == 0
+    provenance = json.loads((out / "provenance.json").read_text())
+    assert provenance["source_commit"] == "b66a74c32788a46f132d4fbcb45dc2b109555c9c"
+    assert provenance["source_dirty"] is None  # edits to an archive cannot be detected
+
+    (deployed / "SOURCE_COMMIT").unlink()  # neither git nor a marker: still runs, version unrecorded
+    assert eda_counts.main() == 0
+    provenance = json.loads((out / "provenance.json").read_text())
+    assert provenance["source_commit"] is None and provenance["source_dirty"] is None

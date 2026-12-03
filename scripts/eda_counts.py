@@ -47,6 +47,23 @@ def git(*args: str) -> str:
     return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, text=True, check=True).stdout.strip()
 
 
+def source_state() -> tuple[str | None, bool | None]:
+    """(commit, uncommitted changes) of the code being run.
+
+    A `git archive` deployment has no .git but a SOURCE_COMMIT file
+    (docs/EDA.md, Deployment); it is checked first, so a parent repository
+    cannot be mistaken for this code. Edits to an archive cannot be detected,
+    so their state is None (unknown), as it is when neither source exists.
+    """
+    marker = REPO / "SOURCE_COMMIT"
+    if marker.is_file():
+        return marker.read_text().strip(), None
+    try:
+        return git("rev-parse", "HEAD"), bool(git("status", "--porcelain", "--", "floodmap", "scripts"))
+    except (OSError, subprocess.CalledProcessError):
+        return None, None
+
+
 def portable(path: Path) -> str:
     """A path for the provenance record: relative to the repository, or only the file name outside it."""
     path = path.resolve()
@@ -88,8 +105,10 @@ def main() -> int:
     if PRIMARY_SPLIT not in args.splits:
         parser.error(f"--splits must include {PRIMARY_SPLIT}: it picks the reference thresholds")
 
-    dirty = git("status", "--porcelain", "--", "floodmap", "scripts")
-    if dirty:
+    commit, dirty = source_state()
+    if commit is None:
+        print("WARNING: no git checkout or SOURCE_COMMIT file; the run's code version is not recorded", file=sys.stderr)
+    elif dirty:
         print("WARNING: uncommitted changes in floodmap/ or scripts/; "
               "the recorded commit does not fully describe this run", file=sys.stderr)
 
@@ -111,8 +130,8 @@ def main() -> int:
 
     provenance = {
         "roadmap_steps": ["B1", "B2"],
-        "source_commit": git("rev-parse", "HEAD"),
-        "source_dirty": bool(dirty),
+        "source_commit": commit,
+        "source_dirty": dirty,
         "dataset_version": SPLIT_DIR.split("/", 1)[0],
         "inputs": "HandLabeled/S1Hand and HandLabeled/LabelHand GeoTIFFs, read with floodmap.data.ChipReader",
         "split_files_sha256": {s: sha256(args.root / SPLIT_DIR / SPLIT_FILES[s]) for s in args.splits},
