@@ -212,6 +212,8 @@ def _compare_chips(split: str, mine: list[dict], theirs: list[dict], tolerance: 
         errors += [f"{split}/{chip}: {field} local {a[chip][field]} vs spark {b[chip][field]}"
                    for field in COUNT_FIELDS if a[chip][field] != b[chip][field]]
         rows = a[chip]["rows"]
+        errors += [f"{split}/{chip}: non-finite {name} local {a[chip]['nonfinite'][name]} vs spark {b[chip]['nonfinite'][name]}"
+                   for name in FEATURES if a[chip]["nonfinite"][name] != b[chip]["nonfinite"][name]]
         errors += [f"{split}/{chip}: mean {name} differs by more than {tolerance}" for name in FEATURES
                    if a[chip]["nonfinite"][name] == b[chip]["nonfinite"][name]
                    and abs(a[chip]["sums"][name] - b[chip]["sums"][name]) > tolerance * max(rows - a[chip]["nonfinite"][name], 1)]

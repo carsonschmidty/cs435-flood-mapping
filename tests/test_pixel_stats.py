@@ -189,6 +189,23 @@ def test_a_single_missing_pixel_is_an_exact_count_mismatch(reader, stats):
     assert any("train: rows" in e for e in errors) and any("train/Ghana: rows" in e for e in errors)
 
 
+def test_nonfinite_counts_cannot_move_between_chips_in_one_event(reader, stats):
+    feature = FEATURES[0]
+    local = local_artifact(reader, stats)
+    spark = spark_artifact(reader, stats)
+    for summary, affected_chip in ((local, "Ghana_1"), (spark, "Ghana_2")):
+        records = summary["splits"]["train"]["per_chip"]
+        affected = next(record for record in records if record["chip_id"] == affected_chip)
+        affected["nonfinite"][feature] = 1
+        summary["splits"]["train"] = summarize_split(records)
+
+    errors, _ = compare(local, spark)
+    assert errors == [
+        f"train/Ghana_1: non-finite {feature} local 1 vs spark 0",
+        f"train/Ghana_2: non-finite {feature} local 0 vs spark 1",
+    ]
+
+
 def test_means_must_agree_within_the_tolerance(reader, stats):
     local = local_artifact(reader, stats)
     name = FEATURES[3]
