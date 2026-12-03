@@ -173,9 +173,9 @@ class ChipScores:
             )
         return pd.DataFrame(rows)
 
-    def summary(self) -> dict:
-        """Everything worth writing to a metrics file."""
-        best = self.best_threshold()
+    def summary(self, threshold: float | None = None) -> dict:
+        """Summarize the selected threshold, or use a fixed one for hard labels."""
+        best = self.best_threshold() if threshold is None else threshold
         table = self.chip_table(best)
         area_error = (table["pred_flood_frac"] - table["true_flood_frac"]).abs()
         return {

@@ -182,6 +182,44 @@ This analysis ran locally. When regenerating the optical
 development tables later, use `spark_ingest.py --optical --splits train valid`
 with a new output root and the matching Sentinel-2 and JRC inputs.
 
+## B4: Otsu weak-label quality
+
+The report compares the dataset's fixed `S1OtsuLabelHand` masks with the hand
+labels on the 252 training and 89 validation chips. This is a quality check
+on the Otsu label source where human labels are available. The weak-only
+chips have no hand reference in this comparison. Test and Bolivia are
+excluded. Reproduce the [per-event CSV](../artifacts/eda/b4_otsu_by_event.csv)
+with matching `S1Hand`, `LabelHand`, `S1OtsuLabelHand`, `JRCWaterHand` and
+split CSVs in the Sen1Floods11 v1.1 layout:
+
+```bash
+python -m scripts.score_otsu
+cmp results/otsu_baseline/b4_otsu_by_event.csv artifacts/eda/b4_otsu_by_event.csv
+```
+
+| Split | Valid pixels | TP | FP | FN | TN | IoU | Precision | Recall |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Train | 57,279,257 | 3,733,894 | 2,821,024 | 1,712,784 | 49,011,555 | 0.4516 | 0.5696 | 0.6855 |
+| Validation | 20,274,154 | 1,597,878 | 922,532 | 633,328 | 17,120,416 | 0.5067 | 0.6340 | 0.7161 |
+
+A pixel is scored if it has a hand label and finite values in both radar
+bands, as in the existing baseline. Otsu no-data predicts dry on this common
+denominator (1,887 train pixels and zero validation pixels). Event metrics
+are computed by summing pixel confusion counts over chips before taking
+ratios. Valid chips with no hand-labeled water still contribute false
+positives and true negatives. The four all-invalid chips contribute zero
+pixels, and undefined ratios are blank in the CSV. An independent pass on
+the rasters verified the confusion counts and the B1 valid-pixel totals
+for all 20 split/event rows.
+
+Agreement varies substantially by event. Mekong has the highest IoU on
+both splits (0.778 train, 0.823 validation). Pakistan has high recall
+(0.875 train, 0.897 validation) alongside low precision (0.113 and 0.234),
+indicating substantial overprediction. Somalia's validation IoU is 0.092.
+The higher pooled validation value describes a different mix of chips and
+water prevalence. It does not measure a training improvement or establish
+the quality of all weak labels.
+
 ## Verified standalone run
 
 Both runs used Spark 4.1.1 on the CSU Beijing standalone cluster with source
