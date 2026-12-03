@@ -25,5 +25,5 @@ missing=0
 while read -r path; do [ -f "$path" ] || { echo "missing $ROOT/$path" >&2; missing=1; }; done < "$list"
 [ "$missing" = 0 ] || exit 1
 cd - >/dev/null
-tar -cf "$OUT" -C "$ROOT" -T "$list"
+COPYFILE_DISABLE=1 tar -cf "$OUT" -C "$ROOT" -T "$list"   # no macOS ._ metadata files
 echo "$(wc -l < "$list" | tr -d ' ') files -> $OUT ($(du -h "$OUT" | cut -f1))"
