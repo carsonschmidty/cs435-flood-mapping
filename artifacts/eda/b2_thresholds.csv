@@ -1,0 +1,9 @@
+band,rule,scored_on,threshold_db,iou,precision,recall,accuracy,class_overlap
+vv,best_iou_on_train,train,-16.8,0.429286,0.717925,0.516384,0.93472,0.439104
+vv,best_iou_on_train,valid,-16.8,0.465341,0.772035,0.539466,0.931787,0.419952
+vv,otsu_on_train,train,-12.3,0.263804,0.2914,0.735845,0.804731,0.439104
+vv,otsu_on_train,valid,-12.3,0.298454,0.332286,0.745632,0.807114,0.419952
+vh,best_iou_on_train,train,-23.6,0.465283,0.661329,0.610828,0.933249,0.343758
+vh,best_iou_on_train,valid,-23.6,0.493089,0.707587,0.61928,0.929937,0.320783
+vh,otsu_on_train,train,-20.5,0.375404,0.424356,0.764944,0.878978,0.343758
+vh,otsu_on_train,valid,-20.5,0.418818,0.472229,0.787368,0.879757,0.320783

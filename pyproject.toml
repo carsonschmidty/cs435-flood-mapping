@@ -21,6 +21,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest"]
 spark = ["pyspark>=3.5"]
+eda = ["matplotlib"]
 
 [tool.setuptools.packages.find]
 include = ["floodmap*"]

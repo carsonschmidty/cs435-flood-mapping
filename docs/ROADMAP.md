@@ -42,13 +42,13 @@ Status as of the audit on 2026-11-30 (commit `e297aae`).
 
 | # | Gap | Why it matters | Step |
 |---|---|---|---|
-| 1 | **Spark preprocessing has run on Frankfort.** Hand and Otsu weak-label tables are in HDFS; verified row counts, parity checks and detailed cluster metrics remain. | This is the "big data" part of a Big Data course. Expect questions on it. | A5, A8, H1 |
-| 2 | **The hand and Otsu weak-label Parquet tables have been generated, but final row counts and parity checks are not yet recorded.** | The proposal's scale claim needs verified row counts, not only file sizes. | A5, A8 |
+| 1 | **Spark preprocessing ran on Frankfort per the reproduction guide.** The saved Spark statistics confirm the hand train/validation counts and pass A8 parity. | Keep the ingest evidence separate from the Beijing B1/B2 run. | A5, A8, H1 |
+| 2 | **Hand test, Bolivia, and weak Otsu row counts still need to be recorded.** | The proposal's scale claim needs verified row counts in addition to file sizes. | A5 |
 | 3 | **The Frankfort YARN run succeeded**, but executor/resource details and measured wall time still need to be recorded. | Report the actual cluster configuration rather than implying unmeasured scale benefits. | H1 |
 | 4 | **The main question has no answer yet:** do the 4,384 weakly labeled chips help? The code is ready (`--train-on both/weak`, `--init`); no runs are reported. | The proposal calls this "the main question". | D1–D4 |
 | 5 | **Baselines missing:** NDWI threshold, logistic regression, random forest (Spark MLlib). | Week 13 deliverable in the proposal. | C2–C4 |
 | 6 | **No Sentinel-2 cloud mask.** | Every claim about optical data is weaker without it. | A6 |
-| 7 | **No exploratory data analysis** (plots of water share, no-data rate, backscatter by class, cloud share). | The proposal says EDA sets the sampling rates and clip thresholds. | B1–B4 |
+| 7 | **B1/B2 development-set EDA is verified on the CSU Spark cluster.** Cloud share and the remaining weak-label analysis are still open. | The proposal says EDA sets the sampling rates and clip thresholds. | B1–B4 |
 | 8 | **No triage list or dashboard.** The per-chip table exists; ranking, flagging and the Streamlit app do not. | This is what the end user would see. | F1–F2, G1 |
 | 9 | **One seed per run.** U-Net validation IoU moves about 0.01 per epoch. | A 0.02 gap between two models is not yet evidence. | D4, E2 |
 | 10 | **Final test and Bolivia scores not run** (correctly held back). | Needed for the report; run once. | E4 |
@@ -119,7 +119,7 @@ If time runs short, keep in this order: **A5 + H1** (the Big Data story),
 #### A5 Spark ingest job: GeoTIFF chips to a Parquet pixel table 🟡
 - **Owner:** Carter, Vance
 - **Needs:** A1–A4
-- **Current status:** `scripts/spark_ingest.py` has generated the full hand-labeled tables and the Otsu weak table on HDFS; the S2-index weak-label table is optional and has not been reported. The hand outputs follow the CSV splits with Bolivia held out, and weak Bolivia chips are excluded. Observed HDFS sizes were 4.1 GB logical for hand and 43.9 GB for weak Otsu. Row counts and parity checks still need to be recorded.
+- **Current status:** [PR #2](https://github.com/carsonschmidty/cs435-flood-mapping/pull/2) merged ingest. The [reproduction guide](REPRODUCING_PARQUET.md) reports hand and weak Otsu HDFS outputs (4.1 GB and 43.9 GB logical). Leo's saved Spark statistics confirm 57,279,257 hand train rows and 20,274,154 hand validation rows, with A8 parity verified from those artifacts. Record test, Bolivia, and weak Otsu row counts and ingest timing to close A5. The S2-index table remains optional.
 - **Do:**
   1. Build a Spark DataFrame from the hand-labeled split CSVs and HDFS GeoTIFF paths. Move every Bolivia chip into the held-out split. Enumerate weak chips from HDFS and exclude Bolivia.
   2. Use Spark's `binaryFile` reader and `mapInPandas` to read each chip's rasters on an executor, call `floodmap.features.pixel_features`, apply `floodmap.data.valid_mask`, and yield the columns in `floodmap/columns.py`. Texture features stay within each chip. Weak labels can be selected as Otsu or S2-index; their outputs are separate.
@@ -133,6 +133,7 @@ If time runs short, keep in this order: **A5 + H1** (the Big Data story),
 #### A6 Sentinel-2 cloud flag ⬜
 - **Owner:** Carter, Vance
 - **Needs:** A5
+- **Current status:** The optical hand imagery is absent from the B1/B2 staged inputs. Stage Sentinel-2 hand train/validation rasters for B3, inspect visible/cirrus distributions and candidate masks, then choose and validate A6 cutoffs on those development splits.
 - **Do:** flag a pixel as cloud when it is bright in the visible bands and/or high in the cirrus band (B10). Pick the cut-offs from the EDA (B3) and write them down with the reason. Set `ndwi` and `mndwi` to missing on flagged pixels. Add a `cloud` column.
 - **Output:** a function in `floodmap/features.py` with a test; the `cloud` column in the pixel table.
 - **Done when:** a test shows a bright synthetic pixel is flagged and its optical features are NaN; the share of flagged pixels per event is reported.
@@ -141,14 +142,15 @@ If time runs short, keep in this order: **A5 + H1** (the Big Data story),
 #### A7 Event metadata and chip locations ✅
 - **Owner:** Carter, Vance
 - **Needs:** A1
-- **Current status:** `python scripts/chip_metadata.py` located all 446 hand-labeled chips (252 train, 89 valid, 90 test, 15 Bolivia) with no errors or warnings. `date` is the Sentinel-1 date; `s2_date` is also kept. The 30 Mekong chips match the metadata event named Cambodia by footprint; Colombia has no hand-labeled chips.
+- **Current status:** Merged in [PR #3](https://github.com/carsonschmidty/cs435-flood-mapping/pull/3). A fresh run rebuilt all 446 committed rows byte for byte (252 train, 89 valid, 90 test, 15 Bolivia). `date` is the Sentinel-1 date and `s2_date` is also kept. All 30 Mekong chips match the metadata event named Cambodia by footprint. Colombia has no hand-labeled chips.
 - **Do:** read the event names and dates from the dataset's metadata GeoJSON; read each chip's centre (longitude, latitude) from its GeoTIFF bounds with rasterio. Write one small table.
 - **Output:** `floodmap/locations.py`, `scripts/chip_metadata.py`, and `artifacts/chips.csv` with `chip_id, event, date, lon, lat` plus `split, s2_date, metadata_location, metadata_match`.
 - **Done when:** every hand-labeled chip has a location; the dashboard (G1) can plot them. `pytest tests/test_locations.py` passes.
 - **Proposal:** §2 Data integration, Visualization
 
-#### A8 Check the Spark table against the stand-in ⬜
+#### A8 Check the Spark table against the stand-in ✅ (verified on branch)
 - **Needs:** A5
+- **Current status:** The comparator on [`carter/a8-local-reference`](https://github.com/carsonschmidty/cs435-flood-mapping/tree/carter/a8-local-reference) passed with Leo's [Spark artifact at `450055c`](https://github.com/carsonschmidty/cs435-flood-mapping/blob/450055c/artifacts/a8/spark_pixel_stats.json). Train and validation row/water counts match exactly, and all recorded per-event feature means match. The Spark artifact reports zero bad labels, duplicate pixel keys, null keys, and schema problems. The branch still needs integration.
 - **Do:** for the train and valid splits, compare the Spark table with the `export_pixel_table.py` table on row count, water count, and the mean of every feature column per event.
 - **Output:** a short script or notebook and its printed result.
 - **Done when:** counts match exactly and feature means agree to 1e-4.
@@ -156,16 +158,26 @@ If time runs short, keep in this order: **A5 + H1** (the Big Data story),
 
 ### B. Exploratory data analysis
 
-All B steps: aggregate with Spark on the pixel table (A5), then plot the small
-result with matplotlib. Save the plots under `figures/eda/`.
+Use Spark for distributed aggregation, then plot the small result with
+matplotlib under `figures/eda/`. B1/B2 read source GeoTIFFs from HDFS because
+the A5 pixel table omits invalid pixels and clips backscatter. The
+[EDA run record](EDA.md#verified-standalone-run) links the resulting tables,
+provenance, logs, and local parity checks.
 
-#### B1 Water share and no-data rate per event ⬜
-- **Needs:** A5
-- **Done when:** one bar chart per measure, 11 events; numbers also saved as CSV.
+#### B1 Water share and no-data rate per event ✅ (train/validation)
+- **Done:** one bar chart per measure and CSVs covering all 10 train/validation
+  events. The original 11-event target includes Bolivia, which remains
+  reserved for E4. Add its descriptive summary after final scoring.
+- **Verification:** [PR #6](https://github.com/carsonschmidty/cs435-flood-mapping/pull/6)
+  records smoke app `app-20261202235742-0014` and full app
+  `app-20261202235809-0015`. The standalone Spark output matches the committed local
+  reference for all 341 chips, including all-invalid chips.
 
-#### B2 VV and VH distributions for water and not water ⬜
-- **Needs:** A5
+#### B2 VV and VH distributions for water and not water ✅
 - **Done when:** overlaid histograms for each band show how well a single threshold separates the classes. This plot explains why Otsu works at all.
+- **Verification:** Spark histogram, summary, and threshold tables match the
+  committed local reference. The plots regenerated from Spark outputs match
+  the figures under `figures/eda/` byte for byte.
 
 #### B3 Share of Sentinel-2 pixels flagged as cloud ⬜
 - **Needs:** A6

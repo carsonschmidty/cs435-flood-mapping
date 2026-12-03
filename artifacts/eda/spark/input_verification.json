@@ -1,0 +1,38 @@
+{
+  "train": {
+    "chips": 252,
+    "geotiffs": 504,
+    "split_sha256": "57be4dc440bf8a526effa77e06d4b8cb7a8484589c0bffa201d8e0f49e994beb",
+    "smoke_chips": [
+      "India_285297",
+      "India_1072277",
+      "India_324254",
+      "India_177319",
+      "India_391908",
+      "India_166709",
+      "India_534470",
+      "Ghana_26376"
+    ]
+  },
+  "valid": {
+    "chips": 89,
+    "geotiffs": 178,
+    "split_sha256": "04999b82b93e393c32a54ac85b2bf8a18b671f7a6f43a9478b340e8a9b9647fb",
+    "smoke_chips": [
+      "India_1050276",
+      "India_764946",
+      "India_118868",
+      "India_533192",
+      "India_180633",
+      "India_244057",
+      "India_691027",
+      "Ghana_5079"
+    ]
+  },
+  "bytes": 562080768,
+  "files": 684,
+  "sha256": "fb79fff8a922cb923df77b6aa3d16f0e30bcca74f56ae35f57e2393487b33902",
+  "all_members_match_local_source": true,
+  "local_reference_source_commit": "34a6ba11572f4c01ce9c3c070f9fabe07967c7ca",
+  "split_hashes_match_committed_reference": true
+}

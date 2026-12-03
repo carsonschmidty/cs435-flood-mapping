@@ -1,0 +1,83 @@
+{
+ "roadmap_steps": [
+  "B1",
+  "B2"
+ ],
+ "source_commit": "34a6ba11572f4c01ce9c3c070f9fabe07967c7ca",
+ "source_dirty": false,
+ "dataset_version": "v1.1",
+ "inputs": "HandLabeled/S1Hand and HandLabeled/LabelHand GeoTIFFs, read with floodmap.data.ChipReader",
+ "split_files_sha256": {
+  "train": "57be4dc440bf8a526effa77e06d4b8cb7a8484589c0bffa201d8e0f49e994beb",
+  "valid": "04999b82b93e393c32a54ac85b2bf8a18b671f7a6f43a9478b340e8a9b9647fb"
+ },
+ "splits": [
+  "train",
+  "valid"
+ ],
+ "excluded": "test split and the held-out Bolivia event (floodmap.data.HELD_OUT_SPLITS)",
+ "events": {
+  "train": [
+   "Ghana",
+   "India",
+   "Mekong",
+   "Nigeria",
+   "Pakistan",
+   "Paraguay",
+   "Somalia",
+   "Spain",
+   "Sri-Lanka",
+   "USA"
+  ],
+  "valid": [
+   "Ghana",
+   "India",
+   "Mekong",
+   "Nigeria",
+   "Pakistan",
+   "Paraguay",
+   "Somalia",
+   "Spain",
+   "Sri-Lanka",
+   "USA"
+  ]
+ },
+ "events_note": "Sen1Floods11 has 11 hand-labeled events; Bolivia (floodmap.data.HELD_OUT_EVENT) is held out and appears in no train or valid chip",
+ "sampling": "none: every pixel of every chip in the splits",
+ "validity_rule": "floodmap.data.valid_mask: label != -1 and both radar bands finite",
+ "b1_denominators": {
+  "water_frac": "valid pixels",
+  "nodata_frac": "all raster pixels, valid or not"
+ },
+ "b1_count_fields": [
+  "pixels",
+  "unlabeled",
+  "radar_missing",
+  "radar_missing_labeled",
+  "invalid",
+  "valid",
+  "water",
+  "not_water"
+ ],
+ "b2_values": "raw S1Hand dB of valid pixels, not clipped to the normalization range",
+ "b2_histogram": {
+  "lo_db": -60.0,
+  "hi_db": 20.0,
+  "step_db": 0.1,
+  "out_of_range": "counted in b2_summary.csv below_range / above_range"
+ },
+ "b2_threshold_rule": "water where band < threshold; threshold chosen on train at a bin edge",
+ "command": "python scripts/eda_counts.py --a8-reference a8_local_pixel_stats.json",
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.5",
+  "rasterio": "1.5.2"
+ },
+ "seconds": 16.4,
+ "a8_cross_check": {
+  "file": "a8_local_pixel_stats.json",
+  "a8_source_commit": "bcc105ed2b1a734fdec0b094c35fd8a82913bf7a",
+  "chips_matched": 341,
+  "mismatches": []
+ }
+}

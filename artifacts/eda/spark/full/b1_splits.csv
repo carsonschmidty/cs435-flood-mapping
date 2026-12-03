@@ -1,0 +1,3 @@
+split,chips,chips_without_valid,pixels,unlabeled,radar_missing,radar_missing_labeled,invalid,valid,water,not_water,water_frac,nodata_frac,unlabeled_frac,radar_missing_labeled_frac
+train,252,1,66060288,8756881,1325136,24150,8781031,57279257,5446678,51832579,0.0950899,0.132925,0.132559,0.000365575
+valid,89,3,23330816,3036091,219569,20571,3056662,20274154,2231206,18042948,0.110052,0.131014,0.130132,0.000881709
