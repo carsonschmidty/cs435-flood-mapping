@@ -45,12 +45,12 @@ Status as of the audit on 2026-11-30 (commit `e297aae`).
 | 1 | **Spark preprocessing has run on Frankfort.** Hand and Otsu weak-label tables are in HDFS; verified row counts, parity checks and detailed cluster metrics remain. | This is the "big data" part of a Big Data course. Expect questions on it. | A5, A8, H1 |
 | 2 | **The hand and Otsu weak-label Parquet tables have been generated, but final row counts and parity checks are not yet recorded.** | The proposal's scale claim needs verified row counts, not only file sizes. | A5, A8 |
 | 3 | **The Frankfort YARN run succeeded**, but executor/resource details and measured wall time still need to be recorded. | Report the actual cluster configuration rather than implying unmeasured scale benefits. | H1 |
-| 4 | **The main question has no answer yet:** do the 4,384 weakly labeled chips help? The code is ready (`--train-on both/weak`, `--init`); no runs are reported. | The proposal calls this "the main question". | D1–D4 |
+| 4 | **The fixed-budget Spark XGBoost test of Otsu weak labels is complete:** validation IoU declined as the weak-data share increased. U-Net weak-data comparisons and additive-volume experiments remain open. | The proposal calls this "the main question"; other model/training regimes may still behave differently. | D1–D5 |
 | 5 | **Baselines missing:** NDWI threshold, logistic regression, random forest (Spark MLlib). | Week 13 deliverable in the proposal. | C2–C4 |
 | 6 | **No Sentinel-2 cloud mask.** | Every claim about optical data is weaker without it. | A6 |
 | 7 | **No exploratory data analysis** (plots of water share, no-data rate, backscatter by class, cloud share). | The proposal says EDA sets the sampling rates and clip thresholds. | B1–B4 |
 | 8 | **No triage list or dashboard.** The per-chip table exists; ranking, flagging and the Streamlit app do not. | This is what the end user would see. | F1–F2, G1 |
-| 9 | **One seed per run.** U-Net validation IoU moves about 0.01 per epoch. | A 0.02 gap between two models is not yet evidence. | D4, E2 |
+| 9 | **U-Net weak-data comparisons and broader multi-seed model comparisons remain.** The Spark XGBoost weak-share experiment used three seeds, while its initial parameter grid used one seed per configuration. | Small validation differences should not be over-interpreted. | D1–D4, E2 |
 | 10 | **Final test and Bolivia scores not run** (correctly held back). | Needed for the report; run once. | E4 |
 
 ### Small inconsistencies to fix before presenting
@@ -221,15 +221,10 @@ because one-run differences under about 0.02 IoU are noise.
 | D2 Weak only, then fine-tune on hand | `train_unet.py --train-on weak --weak-per-epoch 0 --out results/unet_s1_weak` then `train_unet.py --init results/unet_s1_weak/best.pt --lr 3e-4 --epochs 20 --out results/unet_s1_ft` | ⬜ |
 | D3 Weak label source | repeat D1 with `--weak-labels otsu` and `--weak-labels s2index` | ⬜ |
 | D4 Seeds | 3 seeds for the hand-only baseline and the best of D1–D3 | ⬜ |
-<<<<<<< HEAD
 | D5 Spark XGBoost weak-data sensitivity | fixed 5M-row budget; weak share 0%, 25%, 50%, 75%, 100%; 3 seeds | ✅ |
 
-- **Needs:** A1 with `--weak`; Spark/XGBoost environment for D5; a GPU for D1–D4.
-- **Done when:** report validation IoU, precision, recall and event breakdown across seeds. D5 uses fixed total rows and class share to isolate weak-source proportion; Bolivia remains reserved for the selected final model. The Spark XGBoost D5 pooled and per-event results are recorded in `docs/XGBOOST_EXPERIMENTS.md`; U-Net weak-data runs remain pending.
-=======
-
-- **Needs:** A1 with `--weak`; a GPU
-- **Done when:** a table answers "hand only vs hand + weak, radar only, IoU mean ± spread", with a one-line conclusion.
+- **Needs:** A1 with `--weak`; a Spark/XGBoost environment for D5; a GPU for D1–D4.
+- **Done when:** report validation IoU, precision, recall and event breakdown across seeds. D5 uses a fixed total row budget and class mix to isolate weak-source proportion; Bolivia remains reserved for the selected final model. The Spark XGBoost D5 pooled and per-event results are recorded in `docs/XGBOOST_EXPERIMENTS.md`; U-Net weak-data runs remain pending.
 - **Proposal:** §2 Candidate models ("This will be the main question")
 
 ### E. Model selection and final scoring
@@ -237,14 +232,9 @@ because one-run differences under about 0.02 IoU are noise.
 #### E1 Leave-one-event-out cross-validation for the Spark models 🟡
 - Code exists (`--leave-one-event-out`). Run it for XGBoost, C3 and C4; report the mean IoU and the per-event table.
 
-<<<<<<< HEAD
 #### E2 Tune the finalists on validation 🟡
-- Two finalists by validation IoU. For Spark XGBoost, stage the grid: depth 4/6/8 and learning rate 0.05/0.1 at 400 rounds, then rounds 200/400/800 for the best pair. Keep the chosen hyperparameters fixed during D5. U-Net tuning is separate. Use 3 seeds for final comparisons.
-- The Spark XGBoost grid and rounds comparison are complete; results and the fixed configuration used for D5 are in `docs/XGBOOST_EXPERIMENTS.md`. Tuning other finalists remains pending.
-=======
-#### E2 Tune the finalists on validation ⬜
-- Two finalists by validation IoU. Small grid: XGBoost depth and learning rate; U-Net learning rate, `--pos-weight`, `--base-channels`. 3 seeds for the final pair.
->>>>>>> origin/main
+- Choose finalists by validation IoU. The Spark XGBoost grid (depth 4/6/8, learning rate 0.05/0.1 at 400 rounds) and the 200/400/800-round comparison are complete. Depth 8, learning rate 0.05, 400 rounds were fixed for the weak-data experiment. Results are in `docs/XGBOOST_EXPERIMENTS.md`.
+- U-Net tuning remains separate: learning rate, `--pos-weight`, and `--base-channels`; use 3 seeds for final comparisons.
 
 #### E3 Choose the final model ⬜ ❓
 - Write down which model, which inputs (radar only or radar + optical), and why, in `docs/DECISIONS.md` or the handbook's decision log. Radar only is the honest choice for a flood product, because clouds hide optical imagery during floods.
