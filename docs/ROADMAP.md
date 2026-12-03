@@ -138,12 +138,13 @@ If time runs short, keep in this order: **A5 + H1** (the Big Data story),
 - **Done when:** a test shows a bright synthetic pixel is flagged and its optical features are NaN; the share of flagged pixels per event is reported.
 - **Proposal:** §2 Data preprocessing 2
 
-#### A7 Event metadata and chip locations ⬜
+#### A7 Event metadata and chip locations ✅
 - **Owner:** Carter, Vance
 - **Needs:** A1
+- **Current status:** `python scripts/chip_metadata.py` located all 446 hand-labeled chips (252 train, 89 valid, 90 test, 15 Bolivia) with no errors or warnings. `date` is the Sentinel-1 date; `s2_date` is also kept. The 30 Mekong chips match the metadata event named Cambodia by footprint; Colombia has no hand-labeled chips.
 - **Do:** read the event names and dates from the dataset's metadata GeoJSON; read each chip's centre (longitude, latitude) from its GeoTIFF bounds with rasterio. Write one small table.
-- **Output:** `artifacts/chips.parquet` or `.csv` with `chip_id, event, date, lon, lat`.
-- **Done when:** every hand-labeled chip has a location; the dashboard (G1) can plot them.
+- **Output:** `floodmap/locations.py`, `scripts/chip_metadata.py`, and `artifacts/chips.csv` with `chip_id, event, date, lon, lat` plus `split, s2_date, metadata_location, metadata_match`.
+- **Done when:** every hand-labeled chip has a location; the dashboard (G1) can plot them. `pytest tests/test_locations.py` passes.
 - **Proposal:** §2 Data integration, Visualization
 
 #### A8 Check the Spark table against the stand-in ⬜
