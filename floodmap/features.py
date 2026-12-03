@@ -24,6 +24,26 @@ from floodmap.data import S2_BANDS
 from floodmap.normalize import NormStats
 
 _GREEN, _NIR, _SWIR = (S2_BANDS.index(band) for band in ("B3", "B8", "B11"))
+_VISIBLE = [S2_BANDS.index(band) for band in ("B2", "B3", "B4")]
+_CIRRUS = S2_BANDS.index("B10")
+# Sen1Floods11 L1C reflectance scaled by 10,000. See docs/EDA.md.
+VISIBLE_CLOUD_CUTOFF = 2300
+CIRRUS_CLOUD_CUTOFF = 900
+
+
+def cloud_scores(s2: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Return the dimmest visible band (B2/B3/B4) and the B10 cirrus band."""
+    blue, green, red = _VISIBLE
+    lo = np.minimum(np.minimum(s2[blue], s2[green]), s2[red])
+    hi = np.maximum(np.maximum(s2[blue], s2[green]), s2[red])
+    return np.where(np.isfinite(hi), lo, np.nan), s2[_CIRRUS]
+
+
+def cloud_mask(s2: np.ndarray) -> np.ndarray:
+    """Flag a bright visible pixel or a strong B10 return on the raw optical grid."""
+    visible, cirrus = cloud_scores(s2)
+    return ((np.isfinite(visible) & (visible >= VISIBLE_CLOUD_CUTOFF))
+            | (np.isfinite(cirrus) & (cirrus >= CIRRUS_CLOUD_CUTOFF)))
 
 
 def windowed_mean_std(band: np.ndarray, size: int) -> tuple[np.ndarray, np.ndarray]:
@@ -52,12 +72,14 @@ def normalized_difference(a: np.ndarray, b: np.ndarray) -> np.ndarray:
         return np.where(total != 0, (a - b) / total, np.nan).astype(np.float32)
 
 
-def pixel_features(s1: np.ndarray, stats: NormStats, s2: np.ndarray | None = None) -> np.ndarray:
+def pixel_features(
+    s1: np.ndarray, stats: NormStats, s2: np.ndarray | None = None, *, cloud: np.ndarray | None = None,
+) -> np.ndarray:
     """Feature stack of shape (F, H, W), ordered as feature_names(optical=s2 is not None).
 
     Radar bands are clipped to the training-split range first, so the texture
     statistics are not dominated by a few extreme returns. Values are left in
-    dB: tree models do not need standardized inputs.
+    dB. Optical table writers can pass the same cloud mask they store as metadata.
     """
     vv, vh = stats.s1.clip(s1)
     layers = [vv, vh, vv - vh]
@@ -65,6 +87,10 @@ def pixel_features(s1: np.ndarray, stats: NormStats, s2: np.ndarray | None = Non
         for band in (vv, vh):
             layers.extend(windowed_mean_std(band, window))
     if s2 is not None:
-        layers.append(normalized_difference(s2[_GREEN], s2[_NIR]))  # NDWI (McFeeters)
-        layers.append(normalized_difference(s2[_GREEN], s2[_SWIR]))  # MNDWI (Xu)
+        cloud = cloud_mask(s2) if cloud is None else cloud
+        green, nir, swir = (s2[band].astype(np.float32, copy=False) for band in (_GREEN, _NIR, _SWIR))
+        for other in (nir, swir):  # NDWI (McFeeters), then MNDWI (Xu)
+            index = normalized_difference(green, other)
+            index[cloud] = np.nan
+            layers.append(index)
     return np.stack(layers).astype(np.float32)

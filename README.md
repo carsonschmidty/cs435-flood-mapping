@@ -85,6 +85,7 @@ of every feature. Readers ignore any other columns.
 | `vv_minus_vh` | float | `vv - vh` |
 | `{vv,vh}_{mean,std}{3,7}` | float | mean and standard deviation over a 3 x 3 or 7 x 7 window, 8 columns |
 | `ndwi`, `mndwi` | float | `(B3 - B8) / (B3 + B8)` and `(B3 - B11) / (B3 + B11)`; optional, needs Sentinel-2 |
+| `cloud` | bool | Optical tables only. Flagged rows retain their radar features and have missing `ndwi` and `mndwi`. |
 | `label` | int | 0 not water, 1 water |
 | `perm_water` | bool | JRC permanent water; hand-labeled chips only |
 
@@ -345,6 +346,8 @@ always uses the hand-labeled chips. Give each of these runs its own `--out`
 folder.
 
 ### Reference results
+
+The optical scores below predate the [B3 cloud flag](docs/EDA.md#b3-sentinel-2-cloud-flag).
 
 Validation split: 89 chips, 20.3 million scored pixels, 11.0% water. These are
 what the commands above print, to check a setup against. One run each, seed 0.

@@ -5,7 +5,8 @@ A pixel table has one row per valid pixel:
     chip_id, event, row, col, <feature columns>, label, perm_water
 
 perm_water is the JRC permanent-water flag; it is present for hand-labeled
-chips only. This is the same shape the Spark preprocessing job writes to
+chips only. Optical tables also carry the cloud flag as metadata.
+This is the same shape the Spark preprocessing job writes to
 Parquet, so the XGBoost trainers accept either a table built here from the
 GeoTIFFs or a Parquet pixel table.
 """
@@ -17,11 +18,12 @@ from typing import Iterator
 
 import numpy as np
 import pandas as pd
+import pyarrow.dataset as ds
 import xgboost as xgb
 
-from floodmap.columns import KEY_COLUMNS, LABEL_COLUMN, PERMANENT_COLUMN, feature_names
+from floodmap.columns import CLOUD_COLUMN, KEY_COLUMNS, LABEL_COLUMN, PERMANENT_COLUMN, feature_names
 from floodmap.data import ChipReader, chip_event, valid_mask
-from floodmap.features import pixel_features
+from floodmap.features import cloud_mask, pixel_features
 from floodmap.normalize import NormStats
 
 
@@ -62,7 +64,9 @@ def sample_pixel_table(
         keep = valid_mask(label, s1) & (rng.random(label.shape) < keep_prob)
         if not keep.any():
             continue
-        features = pixel_features(s1, stats, reader.s2(chip_id) if optical else None)
+        s2 = reader.s2(chip_id) if optical else None
+        cloud = cloud_mask(s2) if s2 is not None else None
+        features = pixel_features(s1, stats, s2, cloud=cloud)
         rows, cols = np.nonzero(keep)
         part = pd.DataFrame(features[:, rows, cols].T, columns=list(names))
         part.insert(0, "col", cols.astype(np.int16))
@@ -70,6 +74,8 @@ def sample_pixel_table(
         part.insert(0, "event", chip_event(chip_id))
         part.insert(0, "chip_id", chip_id)
         part[LABEL_COLUMN] = label[rows, cols]
+        if cloud is not None:
+            part[CLOUD_COLUMN] = cloud[rows, cols]
         if not reader.weak:
             part[PERMANENT_COLUMN] = reader.permanent_water(chip_id)[rows, cols]
         parts.append(part)
@@ -82,6 +88,8 @@ def sample_pixel_table(
 def load_pixel_table(path: Path, optical: bool = False) -> pd.DataFrame:
     """Read a Parquet pixel table (file or partitioned directory), dropping no-data rows."""
     columns = [*KEY_COLUMNS, *feature_names(optical), LABEL_COLUMN]
+    if optical and CLOUD_COLUMN not in ds.dataset(path, format="parquet", partitioning="hive").schema.names:
+        raise ValueError("Optical training requires an A6 pixel table with a cloud column. Re-export the training data.")
     table = pd.read_parquet(path, columns=columns)
     return table[table[LABEL_COLUMN] != -1].reset_index(drop=True)
 

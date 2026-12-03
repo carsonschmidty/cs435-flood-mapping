@@ -2,7 +2,10 @@ import numpy as np
 import pytest
 
 from floodmap.columns import feature_names
-from floodmap.features import normalized_difference, pixel_features, windowed_mean_std
+from floodmap.data import S2_BANDS
+from floodmap.features import (
+    CIRRUS_CLOUD_CUTOFF, VISIBLE_CLOUD_CUTOFF, cloud_mask, normalized_difference, pixel_features, windowed_mean_std,
+)
 from floodmap.normalize import BandStats, NormStats
 
 
@@ -37,7 +40,7 @@ def test_pixel_features_shape_order_and_clipping():
     rng = np.random.default_rng(1)
     s1 = rng.normal(-12, 5, size=(2, 16, 16)).astype(np.float32)
     s1[0, 0, 0] = -80.0  # far below the clip range
-    s2 = rng.uniform(0, 3000, size=(13, 16, 16)).astype(np.float32)
+    s2 = rng.uniform(0, 800, size=(13, 16, 16)).astype(np.float32)
     stats = make_stats()
 
     radar_only = pixel_features(s1, stats)
@@ -55,3 +58,23 @@ def test_pixel_features_shape_order_and_clipping():
 def test_normalized_difference_is_nan_on_zero_denominator():
     out = normalized_difference(np.array([0.0, 3.0]), np.array([0.0, 1.0]))
     assert np.isnan(out[0]) and out[1] == pytest.approx(0.5)
+
+
+def test_cloud_flag_masks_optical_indices_but_keeps_radar_features():
+    visible = [S2_BANDS.index(name) for name in ("B2", "B3", "B4")]
+    cirrus = S2_BANDS.index("B10")
+    s2 = np.full((13, 1, 6), 500, dtype=np.float32)
+    s2[visible, 0, 1] = VISIBLE_CLOUD_CUTOFF
+    s2[cirrus, 0, 2] = CIRRUS_CLOUD_CUTOFF
+    s2[visible, 0, 3] = VISIBLE_CLOUD_CUTOFF - 1
+    s2[cirrus, 0, 3] = CIRRUS_CLOUD_CUTOFF - 1
+    s2[visible[0], 0, 4] = VISIBLE_CLOUD_CUTOFF
+    s2[cirrus, 0, 4] = np.inf
+    s2[:, 0, 5] = 0
+
+    np.testing.assert_array_equal(cloud_mask(s2), [[False, True, True, False, False, False]])
+    s1 = np.full((2, 1, 6), -15, dtype=np.float32)
+    stats = make_stats()
+    features = pixel_features(s1, stats, s2)
+    np.testing.assert_array_equal(np.isnan(features[-2:]), [[[False, True, True, False, False, True]]] * 2)
+    np.testing.assert_array_equal(features[:-2], pixel_features(s1, stats))

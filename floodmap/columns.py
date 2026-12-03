@@ -8,6 +8,7 @@ the names are defined once, here, with nothing to import.
     vv, vh, vv_minus_vh           Sentinel-1 backscatter in dB
     {vv,vh}_{mean,std}{3,7}       window statistics within the chip
     ndwi, mndwi                   Sentinel-2 water indices (optional)
+    cloud                         Sentinel-2 cloud flag (optical tables only)
     label                         0 not water, 1 water, -1 no data
     perm_water                    JRC permanent water (hand-labeled chips only)
 
@@ -26,6 +27,7 @@ TEXTURE_FEATURES = tuple(
     f"{band}_{stat}{window}" for window in TEXTURE_WINDOWS for band in ("vv", "vh") for stat in ("mean", "std")
 )
 OPTICAL_FEATURES = ("ndwi", "mndwi")
+CLOUD_COLUMN = "cloud"
 
 
 def feature_names(optical: bool = False) -> tuple[str, ...]:

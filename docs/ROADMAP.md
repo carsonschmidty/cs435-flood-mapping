@@ -43,12 +43,12 @@ Status as of the audit on 2026-11-30 (commit `e297aae`).
 | # | Gap | Why it matters | Step |
 |---|---|---|---|
 | 1 | **Spark preprocessing ran on Frankfort per the reproduction guide.** The saved Spark statistics confirm the hand train/validation counts and pass A8 parity. | Keep the ingest evidence separate from the Beijing B1/B2 run. | A5, A8, H1 |
-| 2 | **Hand test, Bolivia, and weak Otsu row counts still need to be recorded.** | The proposal's scale claim needs verified row counts in addition to file sizes. | A5 |
+| 2 | **Hand test, Bolivia, and weak Otsu row counts and water shares remain unverified.** Per-split ingest timing is also missing. | Record counts and timing from the existing outputs and job evidence. | A5 |
 | 3 | **The Frankfort YARN run succeeded**, but executor/resource details and measured wall time still need to be recorded. | Report the actual cluster configuration rather than implying unmeasured scale benefits. | H1 |
 | 4 | **The main question has no answer yet:** do the 4,384 weakly labeled chips help? The code is ready (`--train-on both/weak`, `--init`); no runs are reported. | The proposal calls this "the main question". | D1–D4 |
 | 5 | **Baselines missing:** NDWI threshold, logistic regression, random forest (Spark MLlib). | Week 13 deliverable in the proposal. | C2–C4 |
-| 6 | **No Sentinel-2 cloud mask.** | Every claim about optical data is weaker without it. | A6 |
-| 7 | **B1/B2 development-set EDA is verified on the CSU Spark cluster.** Cloud share and the remaining weak-label analysis are still open. | The proposal says EDA sets the sampling rates and clip thresholds. | B1–B4 |
+| 6 | **A6 cloud flag and local B3 event shares are verified for the development splits.** Regenerate optical tables and rerun optical model comparisons before reporting masked-feature scores. | The flag is a heuristic based on the training reflectance distribution. | A6, B3 |
+| 7 | **B1/B2 development-set EDA is verified on the CSU Spark cluster.** B3 cloud shares were measured locally, and the remaining weak-label analysis is open. | The proposal says EDA sets the sampling rates and clip thresholds. | B1–B4 |
 | 8 | **No triage list or dashboard.** The per-chip table exists; ranking, flagging and the Streamlit app do not. | This is what the end user would see. | F1–F2, G1 |
 | 9 | **One seed per run.** U-Net validation IoU moves about 0.01 per epoch. | A 0.02 gap between two models is not yet evidence. | D4, E2 |
 | 10 | **Final test and Bolivia scores not run** (correctly held back). | Needed for the report; run once. | E4 |
@@ -119,7 +119,7 @@ If time runs short, keep in this order: **A5 + H1** (the Big Data story),
 #### A5 Spark ingest job: GeoTIFF chips to a Parquet pixel table 🟡
 - **Owner:** Carter, Vance
 - **Needs:** A1–A4
-- **Current status:** [PR #2](https://github.com/carsonschmidty/cs435-flood-mapping/pull/2) merged ingest. The [reproduction guide](REPRODUCING_PARQUET.md) reports hand and weak Otsu HDFS outputs (4.1 GB and 43.9 GB logical). Leo's saved Spark statistics confirm 57,279,257 hand train rows and 20,274,154 hand validation rows, with A8 parity verified from those artifacts. Record test, Bolivia, and weak Otsu row counts and ingest timing to close A5. The S2-index table remains optional.
+- **Current status:** [PR #2](https://github.com/carsonschmidty/cs435-flood-mapping/pull/2) merged ingest. The [reproduction guide](REPRODUCING_PARQUET.md) reports hand and weak Otsu HDFS outputs (4.1 GB and 43.9 GB logical). Leo's saved Spark statistics confirm 57,279,257 hand train rows and 20,274,154 hand validation rows, with A8 parity verified from those artifacts. Record test, Bolivia, and weak Otsu row counts and water shares, and per-split ingest timing, to close A5. The reported end-to-end duration includes download and transfer. The S2-index table remains optional.
 - **Do:**
   1. Build a Spark DataFrame from the hand-labeled split CSVs and HDFS GeoTIFF paths. Move every Bolivia chip into the held-out split. Enumerate weak chips from HDFS and exclude Bolivia.
   2. Use Spark's `binaryFile` reader and `mapInPandas` to read each chip's rasters on an executor, call `floodmap.features.pixel_features`, apply `floodmap.data.valid_mask`, and yield the columns in `floodmap/columns.py`. Texture features stay within each chip. Weak labels can be selected as Otsu or S2-index; their outputs are separate.
@@ -130,10 +130,10 @@ If time runs short, keep in this order: **A5 + H1** (the Big Data story),
 - **Done when:** record row counts for every output, verify the hand train count against `export_pixel_table.py --split train` (57.3M rows), and complete A8 parity checks. Generate `weak_s2index` only if comparing both weak-label sources.
 - **Proposal:** §2 Data integration, Data preprocessing 1
 
-#### A6 Sentinel-2 cloud flag ⬜
+#### A6 Sentinel-2 cloud flag ✅
 - **Owner:** Carter, Vance
 - **Needs:** A5
-- **Current status:** The optical hand imagery is absent from the B1/B2 staged inputs. Stage Sentinel-2 hand train/validation rasters for B3, inspect visible/cirrus distributions and candidate masks, then choose and validate A6 cutoffs on those development splits.
+- **Current status:** The flag masks optical indices and is emitted by both pixel-table writers. The [B3 report](EDA.md#b3-sentinel-2-cloud-flag) records the training cutoffs and per-event train/validation shares. Checks covered synthetic rasters and local/worker output parity. Optical inputs were downloaded locally and no cluster table was regenerated.
 - **Do:** flag a pixel as cloud when it is bright in the visible bands and/or high in the cirrus band (B10). Pick the cut-offs from the EDA (B3) and write them down with the reason. Set `ndwi` and `mndwi` to missing on flagged pixels. Add a `cloud` column.
 - **Output:** a function in `floodmap/features.py` with a test; the `cloud` column in the pixel table.
 - **Done when:** a test shows a bright synthetic pixel is flagged and its optical features are NaN; the share of flagged pixels per event is reported.
@@ -148,9 +148,9 @@ If time runs short, keep in this order: **A5 + H1** (the Big Data story),
 - **Done when:** every hand-labeled chip has a location; the dashboard (G1) can plot them. `pytest tests/test_locations.py` passes.
 - **Proposal:** §2 Data integration, Visualization
 
-#### A8 Check the Spark table against the stand-in ✅ (verified on branch)
+#### A8 Check the Spark table against the stand-in ✅
 - **Needs:** A5
-- **Current status:** The comparator on [`carter/a8-local-reference`](https://github.com/carsonschmidty/cs435-flood-mapping/tree/carter/a8-local-reference) passed with Leo's [Spark artifact at `450055c`](https://github.com/carsonschmidty/cs435-flood-mapping/blob/450055c/artifacts/a8/spark_pixel_stats.json). Train and validation row/water counts match exactly, and all recorded per-event feature means match. The Spark artifact reports zero bad labels, duplicate pixel keys, null keys, and schema problems. The branch still needs integration.
+- **Current status:** Merged in [PR #7](https://github.com/carsonschmidty/cs435-flood-mapping/pull/7). The comparator passed with Leo's [Spark artifact at `450055c`](https://github.com/carsonschmidty/cs435-flood-mapping/blob/450055c/artifacts/a8/spark_pixel_stats.json). Train and validation row/water counts match exactly, and all recorded per-event feature means match. The Spark artifact reports zero bad labels, duplicate pixel keys, null keys, and schema problems. This parity check covers the original radar tables.
 - **Do:** for the train and valid splits, compare the Spark table with the `export_pixel_table.py` table on row count, water count, and the mean of every feature column per event.
 - **Output:** a short script or notebook and its printed result.
 - **Done when:** counts match exactly and feature means agree to 1e-4.
@@ -179,9 +179,11 @@ provenance, logs, and local parity checks.
   committed local reference. The plots regenerated from Spark outputs match
   the figures under `figures/eda/` byte for byte.
 
-#### B3 Share of Sentinel-2 pixels flagged as cloud ⬜
+#### B3 Share of Sentinel-2 pixels flagged as cloud ✅ (local)
 - **Needs:** A6
 - **Done when:** a per-event table of cloud share, used to justify (or not) the optical models.
+- **Evidence:** [Per-event shares](../artifacts/eda/b3_cloud_by_event.csv) cover the 10 development events.
+- **Follow-up:** The rates describe heuristic flags. Cloud-label accuracy has no reference annotations here. Cluster generation of masked optical tables and validation scores from retrained optical models remain pending.
 
 #### B4 How noisy are the weak labels? 🟡
 - **Needs:** A1
