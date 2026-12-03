@@ -48,7 +48,7 @@ Status as of the audit on 2026-11-30 (commit `e297aae`).
 | 4 | **The main question has no answer yet:** do the 4,384 weakly labeled chips help? The code is ready (`--train-on both/weak`, `--init`); no runs are reported. | The proposal calls this "the main question". | D1–D4 |
 | 5 | **Baselines missing:** NDWI threshold, logistic regression, random forest (Spark MLlib). | Week 13 deliverable in the proposal. | C2–C4 |
 | 6 | **A6 cloud flag and local B3 event shares are verified for the development splits.** Regenerate optical tables and rerun optical model comparisons before reporting masked-feature scores. | The flag is a heuristic based on the training reflectance distribution. | A6, B3 |
-| 7 | **B1/B2 development-set EDA is verified on the CSU Spark cluster.** B3 cloud shares were measured locally, and the remaining weak-label analysis is open. | The proposal says EDA sets the sampling rates and clip thresholds. | B1–B4 |
+| 7 | **B1/B2 development-set EDA is verified on the CSU Spark cluster.** B3 cloud shares and B4 Otsu label-quality comparisons were measured locally. | The proposal says EDA sets the sampling rates and clip thresholds. | B1–B4 |
 | 8 | **No triage list or dashboard.** The per-chip table exists; ranking, flagging and the Streamlit app do not. | This is what the end user would see. | F1–F2, G1 |
 | 9 | **One seed per run.** U-Net validation IoU moves about 0.01 per epoch. | A 0.02 gap between two models is not yet evidence. | D4, E2 |
 | 10 | **Final test and Bolivia scores not run** (correctly held back). | Needed for the report; run once. | E4 |
@@ -185,10 +185,9 @@ provenance, logs, and local parity checks.
 - **Evidence:** [Per-event shares](../artifacts/eda/b3_cloud_by_event.csv) cover the 10 development events.
 - **Follow-up:** The rates describe heuristic flags. Cloud-label accuracy has no reference annotations here. Cluster generation of masked optical tables and validation scores from retrained optical models remain pending.
 
-#### B4 How noisy are the weak labels? 🟡
+#### B4 How noisy are the weak labels? ✅
 - **Needs:** A1
-- **Do:** on the hand-labeled chips, score the dataset's Otsu label against the hand label. Already done for validation (`scripts/score_otsu.py`: IoU 0.507). Repeat on train, and per event.
-- **Done when:** a per-event table of Otsu-vs-hand IoU, precision, recall.
+- **Done:** `scripts/score_otsu.py` compares dataset Otsu masks with hand labels on train and validation. The [per-event CSV](../artifacts/eda/b4_otsu_by_event.csv) reports IoU, precision, recall, and confusion counts for all 10 development events in each split. [B4 notes](EDA.md#b4-otsu-weak-label-quality) record the independent raster check and split-level results. Test and Bolivia remain reserved.
 - **Proposal:** §2 Exploratory data analysis
 
 ### C. Candidate models (screening on validation chips)
