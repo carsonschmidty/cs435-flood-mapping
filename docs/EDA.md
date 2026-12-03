@@ -132,21 +132,125 @@ and both bands side by side in `figures/eda/b2_backscatter_by_class.png`.
   14–73% of each train event's water pixels have VV above -15 dB. These are
   the pixels a backscatter threshold cannot get right.
 
-## What Spark still has to do
+## Spark aggregation
 
-The roadmap asks for these aggregations to run in Spark on the A5 pixel
-table. Locally they are done and checked against A8. For the formal
-completion criteria:
+`scripts/eda_spark.py` produces the same six CSV files with Spark, and
+`scripts/compare_eda.py` checks them against the local ones: every count
+equal, every other number equal to the CSV's six significant digits.
 
-- **B2 can run on the Spark table**: group by band, class and
-  `floor(value / 0.1)`, count, and compare with `b2_histograms.csv`. The
-  Spark table holds clipped `vv` and `vh` (`floodmap.features`), so it will
-  differ from these raw-dB counts in the outer 0.1% tails only. A raw-value
-  comparison needs the same clip applied here.
-- **B1's water share can run on the Spark table** (rows and `label` per
-  event); it equals the A8 numbers already verified here.
-- **B1's no-data rate cannot come from the Spark pixel table**: it holds only
-  valid pixels. The denominator needs the GeoTIFFs (or chips x 512 x 512 with
-  the unlabeled / no-radar split read from the rasters), so in Spark it is a
-  `binaryFile` + `mapInPandas` pass over the chips calling
-  `floodmap.eda.chip_counts`.
+**Why not the A5 pixel table.** That table keeps only valid pixels, so it
+cannot give the no-data rate, and its `vv` and `vh` are clipped to the
+training range, so its histogram tails differ from the raw dB used here. The
+job therefore reads the GeoTIFFs, like A5 does, but reduces each chip on the
+executor and never writes a pixel table.
+
+**How it works.**
+
+1. The driver reads the train and valid split files (`binaryFile`), refuses
+   Bolivia and duplicate chips, and lists each chip's `S1Hand` and
+   `LabelHand` GeoTIFF.
+2. `binaryFile` loads the 682 GeoTIFFs; rows are repartitioned by chip and
+   sorted, so a chip's two rasters meet on one executor.
+3. `mapInPandas(floodmap.eda_spark.chip_batches)` decodes each chip with
+   Rasterio and applies `floodmap.eda.chip_counts` and `ClassHistograms`, the
+   functions of the local script. It emits one B1 row per chip, one row per
+   non-zero 0.1 dB bin per band and class (bins -1 and 800 hold the out-of-range
+   pixels), and one moment row (n, sum, sum of squares, min, max) per band
+   and class.
+4. Spark adds them up: B1 per event and per split (`groupBy().sum()`), B2
+   per split, band, class and bin, and the moments. The driver checks Spark's
+   B1 sums against the chip rows, rebuilds the histograms with
+   `floodmap.eda.histograms_from_records`, and writes the CSV files with
+   `floodmap.eda.write_tables`. Thresholds are still chosen on train only.
+
+**Tests.** `tests/test_eda_spark.py` runs the executor code on synthetic
+GeoTIFFs with batch sizes that split a chip across Arrow batches, adds the
+records up as Spark does, and compares the result with the local script.
+The same emulation over the real train and valid data matches all 6,779
+committed rows. The last test runs the real job in Spark local mode; it is
+skipped where PySpark is not installed (this Mac has no Java).
+
+### Minimum data to stage
+
+Only what the job reads: the two split files and `S1Hand` + `LabelHand` for
+the 341 train and valid chips. That is 684 files, 548 MB as one tar (about
+1.6 GB in HDFS with three replicas). No test, Bolivia, Sentinel-2, JRC or
+weakly labeled data. The layout is the one `spark_ingest.py` expects, so the
+same HDFS root can be extended later.
+
+```bash
+scripts/cluster/pack_eda_inputs.sh ~/data/sen1floods11 sen1floods11_eda_inputs.tar
+```
+
+### Running on the CSU standalone cluster
+
+`scripts/cluster/check_env.sh` is a read-only check of Java, Spark, the
+Python packages (numpy, pandas, pyarrow, rasterio, pyspark) and HDFS.
+`scripts/cluster/run_eda_spark.sh` runs the tests in local mode (`test`),
+a 2-core job (`smoke`) or the full job (`full`), then the comparison. It sizes
+executors for one-core, 2 GB workers: one 1 GB executor per worker.
+Commands are in "Deployment" below.
+
+### Deployment
+
+Cluster facts (checked with `check_env.sh`): Spark 4.1.1, Java 17, Python
+3.13.5, standalone master `spark://beijing.cs.colostate.edu:30176`, HDFS
+`hdfs://beijing.cs.colostate.edu:30161`, home directory on NFS
+(`/s/bach/l/under/carter64`), four one-core 2 GB workers registered.
+
+**1. Python environment** (home directory, so every worker sees it; never global):
+
+```bash
+bash scripts/cluster/setup_venv.sh            # -> ~/venvs/floodmap-eda: numpy, pandas, pyarrow, rasterio, pytest
+spark-submit --master spark://beijing.cs.colostate.edu:30176 --total-executor-cores 4 --executor-cores 1 \
+  --executor-memory 512m --conf spark.pyspark.python=$HOME/venvs/floodmap-eda/bin/python \
+  --conf spark.pyspark.driver.python=$HOME/venvs/floodmap-eda/bin/python scripts/cluster/probe_workers.py
+```
+
+PySpark is not installed in the venv: `spark-submit` uses the cluster's own
+`$SPARK_HOME/python`. The probe reads no data; it reports each executor's
+host, interpreter and package versions.
+
+**2. Code and data** (from the laptop):
+
+```bash
+COMMIT=$(git rev-parse origin/carter/b1-b2-eda)
+git archive --format=tar --prefix=cs435-eda/ --add-virtual-file="cs435-eda/SOURCE_COMMIT:$COMMIT" "$COMMIT" > "$TMPDIR/cs435-eda.tar"
+scripts/cluster/pack_eda_inputs.sh ~/data/sen1floods11 "$TMPDIR/sen1floods11_eda_inputs.tar"
+scp "$TMPDIR/cs435-eda.tar" "$TMPDIR/sen1floods11_eda_inputs.tar" carter64@beijing.cs.colostate.edu:
+```
+
+**3. HDFS staging** (on beijing; refuses to touch an existing copy):
+
+```bash
+tar -xf cs435-eda.tar                    # the pushed commit; its id is in cs435-eda/SOURCE_COMMIT
+mkdir -p eda_stage && tar -xf sen1floods11_eda_inputs.tar -C eda_stage
+HDFS=hdfs://beijing.cs.colostate.edu:30161
+DEST=$HDFS/user/$USER/data/sen1floods11
+hdfs dfs -test -e $DEST/v1.1 && echo "already staged: stop and check" \
+  || { hdfs dfs -mkdir -p $DEST && hdfs dfs -put eda_stage/v1.1 $DEST/; }
+hdfs dfs -count $DEST/v1.1               # expect 684 files
+```
+
+**4. Run** (on beijing, in `cs435-eda/`; each mode compares with `artifacts/eda` at the end):
+
+```bash
+scripts/cluster/run_eda_spark.sh test    # tests/test_eda_spark.py, real job in Spark local mode
+scripts/cluster/run_eda_spark.sh smoke   # cluster, 2 cores
+scripts/cluster/run_eda_spark.sh full    # cluster, 4 cores
+```
+
+`full` runs this command:
+
+```bash
+spark-submit --master spark://beijing.cs.colostate.edu:30176 --deploy-mode client \
+  --total-executor-cores 4 --executor-cores 1 --executor-memory 1g --driver-memory 1g \
+  --conf spark.pyspark.python=$HOME/venvs/floodmap-eda/bin/python \
+  --conf spark.pyspark.driver.python=$HOME/venvs/floodmap-eda/bin/python \
+  --conf spark.python.worker.reuse=true --py-files floodmap.zip \
+  scripts/eda_spark.py --input-root hdfs://beijing.cs.colostate.edu:30161/user/carter64/data/sen1floods11 \
+  --out results/eda_spark_full
+```
+
+Copy `results/eda_spark_full/` and its log back and run
+`python scripts/compare_eda.py artifacts/eda results/eda_spark_full` locally.

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 
@@ -264,3 +265,105 @@ def overlap(water: BandHistogram, dry: BandHistogram) -> float:
     if not water.n or not dry.n:
         return float("nan")
     return float(np.minimum(water.counts / water.n, dry.counts / dry.n).sum())
+
+
+# --- Mergeable records -------------------------------------------------------
+# A chip's histograms as plain rows, so a distributed job can add them up with
+# group-by sums and rebuild the same ClassHistograms on the driver. Bin -1 holds
+# the pixels below the histogram range and bin len(edges) - 1 those above it.
+
+BIN_COLUMNS = ("band", "class", "bin", "pixels")
+MOMENT_COLUMNS = ("band", "class", "n", "total", "total_sq", "lo", "hi")
+
+
+def histogram_records(histograms: ClassHistograms) -> list[dict]:
+    """Non-zero bins of every (band, class), out-of-range pixels included."""
+    rows = []
+    for (band, name), h in histograms.hist.items():
+        above = len(h.counts)
+        for index in np.flatnonzero(h.counts):
+            rows.append({"band": band, "class": name, "bin": int(index), "pixels": int(h.counts[index])})
+        for index, pixels in ((-1, h.below), (above, h.above)):
+            if pixels:
+                rows.append({"band": band, "class": name, "bin": index, "pixels": int(pixels)})
+    return rows
+
+
+def moment_records(histograms: ClassHistograms) -> list[dict]:
+    """Count, sum, sum of squares, minimum and maximum of every (band, class) that has pixels."""
+    return [{"band": band, "class": name, "n": h.n, "total": h.total, "total_sq": h.total_sq, "lo": h.lo, "hi": h.hi}
+            for (band, name), h in histograms.hist.items() if h.n]
+
+
+def histograms_from_records(bins: Iterable[Mapping], moments: Iterable[Mapping],
+                            edges: np.ndarray | None = None) -> ClassHistograms:
+    """Rebuild ClassHistograms from summed bin and moment records (one row per key, or several to add up)."""
+    result = ClassHistograms(edges)
+    for row in bins:
+        h = result.hist[row["band"], row["class"]]
+        index = int(row["bin"])
+        if index == -1:
+            h.below += int(row["pixels"])
+        elif index == len(h.counts):
+            h.above += int(row["pixels"])
+        elif 0 <= index < len(h.counts):
+            h.counts[index] += int(row["pixels"])
+        else:
+            raise ValueError(f"bin {index} is outside the {len(h.counts)} histogram bins")
+    for row in moments:
+        h = result.hist[row["band"], row["class"]]
+        h.n += int(row["n"])
+        h.total += float(row["total"])
+        h.total_sq += float(row["total_sq"])
+        h.lo, h.hi = min(h.lo, float(row["lo"])), max(h.hi, float(row["hi"]))
+    for (band, name), h in result.hist.items():
+        if h.counts.sum() + h.below + h.above != h.n:
+            raise ValueError(f"{band}/{name}: bins hold {h.counts.sum() + h.below + h.above} pixels, moments {h.n}")
+    return result
+
+
+# --- Output tables -----------------------------------------------------------
+
+TABLES = ("b1_chips.csv", "b1_events.csv", "b1_splits.csv", "b2_histograms.csv", "b2_summary.csv", "b2_thresholds.csv")
+# The split whose histograms choose the reference cut-offs; the other splits are scored at them, never retuned.
+PRIMARY_SPLIT = "train"
+
+
+def write_csv(path: Path, rows: list[dict]) -> None:
+    import csv
+
+    with open(path, "w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0]), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows({k: f"{v:.6g}" if isinstance(v, float) else v for k, v in row.items()} for row in rows)
+
+
+def threshold_rows(histograms: Mapping[str, ClassHistograms], primary: str = PRIMARY_SPLIT) -> list[dict]:
+    """Cut-offs chosen on the primary split only, each scored on every split at that same cut."""
+    rows = []
+    for band in S1_BANDS:
+        water, dry = histograms[primary].hist[band, "water"], histograms[primary].hist[band, "not_water"]
+        chosen = {f"best_iou_on_{primary}": best_threshold(water, dry).threshold_db,
+                  f"otsu_on_{primary}": otsu_threshold(water, dry)}
+        for rule, cut in chosen.items():
+            for split, hist in histograms.items():
+                w, d = hist.hist[band, "water"], hist.hist[band, "not_water"]
+                score = score_threshold(w, d, edge_index(hist.edges, cut))
+                rows.append({"band": band, "rule": rule, "scored_on": split, **vars(score), "class_overlap": overlap(w, d)})
+    return rows
+
+
+def write_tables(out: Path, chips: Mapping[str, list[dict]], histograms: Mapping[str, ClassHistograms]) -> None:
+    """The B1 and B2 CSV files, from per-chip B1 counts and per-split B2 histograms.
+
+    Chip rows are written in the order given; pass them in split-file order so
+    that two runs can be compared line by line.
+    """
+    out.mkdir(parents=True, exist_ok=True)
+    write_csv(out / "b1_chips.csv", [{"split": s, **add_rates(r)} for s, rows in chips.items() for r in rows])
+    write_csv(out / "b1_events.csv", [{"split": s, "event": e, **add_rates(total_counts(r for r in rows if r["event"] == e))}
+                                      for s, rows in chips.items() for e in sorted({r["event"] for r in rows})])
+    write_csv(out / "b1_splits.csv", [{"split": s, **add_rates(total_counts(rows))} for s, rows in chips.items()])
+    write_csv(out / "b2_histograms.csv", [row for s, h in histograms.items() for row in histogram_rows(s, h)])
+    write_csv(out / "b2_summary.csv", [row for s, h in histograms.items() for row in summary_rows(s, h)])
+    write_csv(out / "b2_thresholds.csv", threshold_rows(histograms))

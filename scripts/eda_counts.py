@@ -20,7 +20,6 @@ figures from them.
 from __future__ import annotations
 
 import argparse
-import csv
 import hashlib
 import json
 import platform
@@ -32,15 +31,12 @@ from pathlib import Path
 
 from floodmap.data import SPLIT_DIR, SPLIT_FILES, ChipReader, data_root, split_chips
 from floodmap.eda import (
-    COUNT_FIELDS, HIST_HI, HIST_LO, HIST_STEP, ClassHistograms, add_rates, best_threshold, chip_counts, edge_index,
-    histogram_rows, otsu_threshold, overlap, score_threshold, summary_rows, total_counts,
+    COUNT_FIELDS, HIST_HI, HIST_LO, HIST_STEP, PRIMARY_SPLIT, ClassHistograms, chip_counts, total_counts, write_tables,
 )
 
 REPO = Path(__file__).resolve().parents[1]
 DEFAULT_OUT = REPO / "artifacts" / "eda"
 ALLOWED_SPLITS = ("train", "valid")
-# The split whose histograms choose the reference cut-offs; the others are scored with them.
-PRIMARY_SPLIT = "train"
 
 
 def sha256(path: Path) -> str:
@@ -55,13 +51,6 @@ def portable(path: Path) -> str:
     """A path for the provenance record: relative to the repository, or only the file name outside it."""
     path = path.resolve()
     return str(path.relative_to(REPO)) if path.is_relative_to(REPO) else path.name
-
-
-def write_csv(path: Path, rows: list[dict]) -> None:
-    with open(path, "w", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(rows[0]), lineterminator="\n")
-        writer.writeheader()
-        writer.writerows({k: f"{v:.6g}" if isinstance(v, float) else v for k, v in row.items()} for row in rows)
 
 
 def check_a8(path: Path, chips: dict[str, list[dict]]) -> dict:
@@ -118,30 +107,7 @@ def main() -> int:
               f"water {totals['water'] / totals['valid']:.2%} of valid, no data {totals['invalid'] / totals['pixels']:.2%}, "
               f"{time.monotonic() - split_start:.1f}s", flush=True)
 
-    args.out.mkdir(parents=True, exist_ok=True)
-    # B1: per chip, per event and per split.
-    write_csv(args.out / "b1_chips.csv", [{"split": s, **add_rates(r)} for s, rows in chips.items() for r in rows])
-    events = [{"split": s, "event": e, **add_rates(total_counts(r for r in rows if r["event"] == e))}
-              for s, rows in chips.items() for e in sorted({r["event"] for r in rows})]
-    write_csv(args.out / "b1_events.csv", events)
-    write_csv(args.out / "b1_splits.csv", [{"split": s, **add_rates(total_counts(rows))} for s, rows in chips.items()])
-
-    # B2: histograms, summaries, and how well one cut-off separates the classes.
-    write_csv(args.out / "b2_histograms.csv", [row for s, h in histograms.items() for row in histogram_rows(s, h)])
-    write_csv(args.out / "b2_summary.csv", [row for s, h in histograms.items() for row in summary_rows(s, h)])
-    primary = histograms[PRIMARY_SPLIT]
-    thresholds = []
-    for band in ("vv", "vh"):
-        water, dry = primary.hist[band, "water"], primary.hist[band, "not_water"]
-        chosen = {"best_iou_on_train": best_threshold(water, dry).threshold_db,
-                  "otsu_on_train": otsu_threshold(water, dry)}
-        for rule, cut in chosen.items():
-            for split, hist in histograms.items():
-                w, d = hist.hist[band, "water"], hist.hist[band, "not_water"]
-                score = score_threshold(w, d, edge_index(hist.edges, cut))
-                thresholds.append({"band": band, "rule": rule, "scored_on": split, **vars(score),
-                                   "class_overlap": overlap(w, d)})
-    write_csv(args.out / "b2_thresholds.csv", thresholds)
+    write_tables(args.out, chips, histograms)
 
     provenance = {
         "roadmap_steps": ["B1", "B2"],
