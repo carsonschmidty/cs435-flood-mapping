@@ -201,7 +201,7 @@ through `floodmap.metrics`, so `scripts/compare_models.py` lists it.
 
 #### C5 XGBoost 🟡
 - Single-machine and Spark implementations exist; local validation IoU is 0.606 (radar) and 0.829 (radar + optical), agreeing within 0.001.
-- The Spark trainer now supports controlled hand/weak source sampling, XGBoost parameter overrides, and explicit final scoring with optional per-pixel Bolivia predictions. Cluster experiments and the weak-label sensitivity results remain to be run.
+- The Spark trainer supports controlled hand/weak source sampling, XGBoost parameter overrides, and explicit final scoring with optional per-pixel Bolivia predictions. Cluster baseline tuning and the fixed-budget Otsu weak-data sensitivity experiment are complete; final test/Bolivia scoring remains for E4. See `docs/XGBOOST_EXPERIMENTS.md`.
 
 #### C6 U-Net ✅
 - Validation IoU 0.655 (radar) and 0.854 (radar + optical).
@@ -224,10 +224,10 @@ because one-run differences under about 0.02 IoU are noise.
 | D2 Weak only, then fine-tune on hand | `train_unet.py --train-on weak --weak-per-epoch 0 --out results/unet_s1_weak` then `train_unet.py --init results/unet_s1_weak/best.pt --lr 3e-4 --epochs 20 --out results/unet_s1_ft` | ⬜ |
 | D3 Weak label source | repeat D1 with `--weak-labels otsu` and `--weak-labels s2index` | ⬜ |
 | D4 Seeds | 3 seeds for the hand-only baseline and the best of D1–D3 | ⬜ |
-| D5 Spark XGBoost weak-data sensitivity | fixed 5M-row budget; weak share 0%, 25%, 50%, 75%, 100%; 3 seeds | ⬜ |
+| D5 Spark XGBoost weak-data sensitivity | fixed 5M-row budget; weak share 0%, 25%, 50%, 75%, 100%; 3 seeds | ✅ |
 
 - **Needs:** A1 with `--weak`; Spark/XGBoost environment for D5; a GPU for D1–D4.
-- **Done when:** report validation IoU, precision, recall and event breakdown across seeds. D5 uses fixed total rows and class share to isolate weak-source proportion; Bolivia remains reserved for the selected final model.
+- **Done when:** report validation IoU, precision, recall and event breakdown across seeds. D5 uses fixed total rows and class share to isolate weak-source proportion; Bolivia remains reserved for the selected final model. The Spark XGBoost D5 pooled and per-event results are recorded in `docs/XGBOOST_EXPERIMENTS.md`; U-Net weak-data runs remain pending.
 - **Proposal:** §2 Candidate models ("This will be the main question")
 
 ### E. Model selection and final scoring
@@ -235,8 +235,9 @@ because one-run differences under about 0.02 IoU are noise.
 #### E1 Leave-one-event-out cross-validation for the Spark models 🟡
 - Code exists (`--leave-one-event-out`). Run it for XGBoost, C3 and C4; report the mean IoU and the per-event table.
 
-#### E2 Tune the finalists on validation ⬜
+#### E2 Tune the finalists on validation 🟡
 - Two finalists by validation IoU. For Spark XGBoost, stage the grid: depth 4/6/8 and learning rate 0.05/0.1 at 400 rounds, then rounds 200/400/800 for the best pair. Keep the chosen hyperparameters fixed during D5. U-Net tuning is separate. Use 3 seeds for final comparisons.
+- The Spark XGBoost grid and rounds comparison are complete; results and the fixed configuration used for D5 are in `docs/XGBOOST_EXPERIMENTS.md`. Tuning other finalists remains pending.
 
 #### E3 Choose the final model ⬜ ❓
 - Write down which model, which inputs (radar only or radar + optical), and why, in `docs/DECISIONS.md` or the handbook's decision log. Radar only is the honest choice for a flood product, because clouds hide optical imagery during floods.

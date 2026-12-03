@@ -191,3 +191,6 @@ logical and 144.2 GB including replicas.
   dataset or the Parquet outputs.
 - `scripts/spark_ingest.py` defaults to the four hand splits. Weak data is
   opt-in with `--splits weak`.
+- To train the distributed XGBoost models on these tables and reproduce the
+  baseline, tuning, and weak-label sensitivity results, see
+  [XGBOOST_EXPERIMENTS.md](./XGBOOST_EXPERIMENTS.md).

@@ -245,6 +245,10 @@ pixel table instead of sampling the chips.
 
 ### XGBoost on Spark
 
+For the Frankfort YARN training setup, baseline, validation tuning, and the
+completed weak-data sensitivity experiment with recorded results, see
+[Reproducing the Spark XGBoost experiments](docs/XGBOOST_EXPERIMENTS.md).
+
 ```bash
 pip install -e ".[spark]"                       # also needs Java 17
 python scripts/export_pixel_table.py --split train --out ~/data/pixels/train   # 57.3M rows, 2.7 GB
