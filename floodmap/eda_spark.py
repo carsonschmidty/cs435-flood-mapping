@@ -29,6 +29,7 @@ RECORD_SCHEMA = (
     ("n", "bigint"), ("total", "double"), ("total_sq", "double"), ("lo", "double"), ("hi", "double"),
 )
 RECORD_COLUMNS = tuple(name for name, _ in RECORD_SCHEMA)
+_STRING_COLUMNS = tuple(name for name, kind in RECORD_SCHEMA if kind == "string")
 _INTEGER_COLUMNS = (*COUNT_FIELDS, "bin", "bin_pixels", "n")
 
 
@@ -55,6 +56,10 @@ def chip_frame(split: str, chip_id: str, label: np.ndarray, s1: np.ndarray) -> p
              for r in histogram_records(histograms)]
     rows += [{"record": "moment", **key, **r} for r in moment_records(histograms)]
     frame = pd.DataFrame(rows, columns=list(RECORD_COLUMNS))
+    # For an all-invalid chip, band and class are entirely null. Pandas infers
+    # float columns, which PyArrow can convert to ChunkedArrays when Spark expects strings.
+    for name in _STRING_COLUMNS:
+        frame[name] = frame[name].astype(object)
     for name in _INTEGER_COLUMNS:
         frame[name] = frame[name].astype("Int64")
     return frame

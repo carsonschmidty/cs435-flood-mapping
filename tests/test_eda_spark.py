@@ -10,6 +10,7 @@ import sys
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pytest
 
 from floodmap.data import HAND_DIR, SPLIT_DIR
@@ -93,6 +94,17 @@ def test_chip_frame_has_the_record_schema():
     chip = frame[frame.record == "chip"]
     assert len(chip) == 1 and int(chip.pixels.iloc[0]) == 16 and int(chip.valid.iloc[0]) == 11
     assert frame[frame.record == "bin"].bin_pixels.sum() == 2 * 11  # two bands x valid pixels
+
+
+def test_all_invalid_chip_serializes_null_text_columns_as_arrow_arrays():
+    frame = chip_frame("train", "Ghana_4", *chip_rasters("Ghana_4"))
+    assert frame.record.tolist() == ["chip"]
+    assert frame.valid.tolist() == [0]
+    for name in ("band", "class"):
+        column = frame[name]
+        array = pa.Array.from_pandas(column, mask=column.isna(), type=pa.string())
+        assert isinstance(array, pa.StringArray)
+        assert array.to_pylist() == [None]
 
 
 def emulate_spark(root, chips: dict[str, list[str]], batch_size: int) -> tuple[dict, dict]:
