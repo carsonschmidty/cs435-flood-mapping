@@ -390,6 +390,10 @@ what the commands above print, to check a setup against. One run each, seed 0.
   is 0.629 on Sentinel-1 and 0.847 with Sentinel-2.
 - Validation IoU moves by about 0.01 from one U-Net epoch to the next, so a
   difference of 0.02 between two runs is not yet evidence of anything.
+- Over six seeds the Sentinel-1 U-Net scores 0.652 on hand labels and 0.668
+  with S2-index weak chips added (`--train-on both --weak-labels s2index
+  --weak-per-epoch 1008`). Otsu weak labels lower the score instead.
+  `docs/RESULTS.md` has the full comparison.
 - Sentinel-2 adds about 0.2 IoU to either model. Three cautions before leaning
   on that: the hand labels were drawn with the optical image in view, no cloud
   mask is applied yet, and optical imagery is often missing under cloud during

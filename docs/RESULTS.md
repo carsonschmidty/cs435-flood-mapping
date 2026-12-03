@@ -1,0 +1,141 @@
+# Results
+
+Experiment results beyond the single reference runs in the README. Everything
+here is scored on the **validation** chips (89 chips, 20.3 million scored
+pixels, 11.0% water). The test chips and Bolivia have not been scored.
+
+## U-Net and weak labels, Sentinel-1 only
+
+**Question.** The dataset has 252 hand-labeled training chips and 4,160
+weakly labeled ones outside Bolivia, with two kinds of automatic label: `otsu`
+(a threshold on the radar image) and `s2index` (thresholds on Sentinel-2 water
+indices). Do the weak chips help a radar-only U-Net?
+
+**Short answer.**
+
+1. Otsu weak labels hurt. The more of them, the lower the score.
+2. S2-index weak labels can stand in for hand labels at almost the same score.
+3. S2-index weak chips added on top of all the hand chips give a small gain:
+   0.668 against 0.652 IoU over six seeds each.
+
+### Setup
+
+Every run is `scripts/train_unet.py` at its defaults (40 epochs, 256 x 256
+crops, batch 16) apart from the flags shown, with the code at commit
+`b205c48`. A run sees 252 hand chips x `--repeats` crops per epoch, plus
+`--weak-per-epoch` weak chips drawn fresh each epoch. Each setting was run
+with seeds 0, 1 and 2; the two settings compared at the end also with seeds 3,
+4 and 5. A run takes 2.5 to 7 minutes on one 16 GB GPU.
+
+Columns in the tables below:
+
+- **IoU**: water IoU pooled over the validation chips, at the best epoch and
+  the threshold with the best validation IoU. Both are chosen on the chips the
+  score is reported on, so these figures are a little high.
+- **IoU at 0.5**: the same checkpoint at a fixed threshold of 0.5.
+- **Last 10 epochs**: mean validation IoU at 0.5 over epochs 31 to 40. It does
+  not depend on picking a lucky epoch, so it is the steadier comparison.
+
+### Replacing hand crops with weak crops
+
+1,008 crops per epoch in every row, so only the label source changes. This
+mirrors the fixed-budget weak-share experiment planned for XGBoost.
+
+| Weak share | `--repeats` | `--weak-per-epoch` |
+|---|---|---|
+| 0% | 4 | none (`--train-on hand`) |
+| 25% | 3 | 252 |
+| 50% | 2 | 504 |
+| 75% | 1 | 756 |
+| 100% | none (`--train-on weak`) | 1008 |
+
+```bash
+python scripts/train_unet.py --seed 0 --out results/unet_hand_s0
+python scripts/train_unet.py --seed 0 --train-on both --weak-labels otsu --repeats 2 --weak-per-epoch 504 --out results/unet_otsu50_s0
+python scripts/train_unet.py --seed 0 --train-on weak --weak-labels s2index --weak-per-epoch 1008 --out results/unet_s2index100_s0
+```
+
+| Setting | Runs | IoU, mean | SD | Lowest to highest | Precision | Recall | IoU at 0.5 | Last 10 epochs |
+|---|---|---|---|---|---|---|---|---|
+| Hand only | 6 | 0.652 | 0.005 | 0.645 to 0.658 | 0.800 | 0.779 | 0.648 | 0.624 |
+| 25% Otsu | 3 | 0.636 | 0.003 | 0.633 to 0.638 | 0.797 | 0.759 | 0.632 | 0.614 |
+| 50% Otsu | 3 | 0.604 | 0.003 | 0.602 to 0.607 | 0.786 | 0.723 | 0.602 | 0.591 |
+| 75% Otsu | 3 | 0.572 | 0.004 | 0.568 to 0.575 | 0.749 | 0.709 | 0.570 | 0.557 |
+| 100% Otsu | 3 | 0.562 | 0.004 | 0.557 to 0.565 | 0.748 | 0.693 | 0.559 | 0.538 |
+| 25% S2-index | 3 | 0.646 | 0.002 | 0.643 to 0.648 | 0.782 | 0.789 | 0.642 | 0.619 |
+| 50% S2-index | 3 | 0.645 | 0.007 | 0.637 to 0.649 | 0.790 | 0.778 | 0.639 | 0.620 |
+| 75% S2-index | 3 | 0.649 | 0.012 | 0.635 to 0.659 | 0.784 | 0.790 | 0.640 | 0.619 |
+| 100% S2-index | 3 | 0.644 | 0.016 | 0.633 to 0.662 | 0.782 | 0.785 | 0.627 | 0.600 |
+
+- **Otsu.** IoU falls at every step, by 0.09 in all, and the order is the same
+  in every seed. An Otsu label is itself a radar threshold, so a model trained
+  on it learns to reproduce that threshold. Trained on Otsu labels alone the
+  network still beats the labels it was taught from (0.562 against 0.507 for
+  `score_otsu.py`), but hand labels are worth far more.
+- **S2-index.** Every share stays within 0.008 of hand only. These labels come
+  from the optical image, so they carry information the radar threshold does
+  not. Training gets less steady as the share rises: the spread between seeds
+  grows, and with no hand labels at all the last-10-epoch mean drops to 0.600.
+- A model trained on S2-index labels alone still needs hand labels to pick its
+  epoch and threshold, which is how the 0.644 was obtained.
+
+### Adding weak crops to all the hand crops
+
+All 1,008 hand crops every epoch, with S2-index weak chips on top.
+
+```bash
+python scripts/train_unet.py --seed 0 --train-on both --weak-labels s2index --weak-per-epoch 1008 --out results/unet_added1008_s0
+```
+
+| Setting | Runs | IoU, mean | SD | Lowest to highest | Precision | Recall | IoU at 0.5 | Last 10 epochs |
+|---|---|---|---|---|---|---|---|---|
+| Hand only | 6 | 0.652 | 0.005 | 0.645 to 0.658 | 0.800 | 0.779 | 0.648 | 0.624 |
+| Hand + 1,008 weak crops | 6 | 0.668 | 0.007 | 0.659 to 0.676 | 0.805 | 0.797 | 0.657 | 0.634 |
+| Hand + 3,024 weak crops | 3 | 0.669 | 0.013 | 0.656 to 0.682 | 0.804 | 0.800 | 0.660 | 0.641 |
+
+- Each of the six hand + 1,008 runs scores above each of the six hand-only
+  runs. The gain is 0.017 at the chosen epoch and threshold, 0.009 at a fixed
+  threshold of 0.5 and 0.010 on the last-10-epoch mean; on that last measure
+  five of six seeds improve and the runs overlap. Read it as a real gain of
+  about 0.01 to 0.02.
+- Three times as many weak crops does not add to it, and takes about 7 minutes
+  a run against 4.
+- Otsu weak chips were not repeated in this form. One earlier run of hand plus
+  2,000 Otsu weak crops per epoch scored 0.601.
+
+### By flood event
+
+IoU per event, averaged over the runs of each setting, each run at its own
+threshold.
+
+| Event | Hand only (6 runs) | Hand + 1,008 S2-index (6 runs) | S2-index only (3 runs) | Otsu only (3 runs) |
+|---|---|---|---|---|
+| Ghana | 0.610 | 0.730 | 0.666 | 0.425 |
+| India | 0.670 | 0.671 | 0.658 | 0.630 |
+| Mekong | 0.857 | 0.861 | 0.856 | 0.833 |
+| Nigeria | 0.814 | 0.833 | 0.818 | 0.665 |
+| Pakistan | 0.483 | 0.490 | 0.427 | 0.361 |
+| Paraguay | 0.545 | 0.542 | 0.557 | 0.538 |
+| Somalia | 0.180 | 0.185 | 0.174 | 0.107 |
+| Spain | 0.750 | 0.745 | 0.717 | 0.710 |
+| Sri-Lanka | 0.655 | 0.625 | 0.682 | 0.643 |
+| USA | 0.615 | 0.649 | 0.653 | 0.593 |
+
+- The gain from adding weak chips is mostly Ghana (+0.12), then USA and
+  Nigeria. Sri-Lanka gets worse by 0.03. The other events move by 0.01 or
+  less.
+- Somalia is below 0.2 under every setting. No choice of training labels
+  fixes it, so those chips are worth a look on their own.
+- Otsu labels cost most in Ghana, Nigeria and Pakistan.
+
+### What follows from this
+
+- The radar-only U-Net to carry forward is hand + 1,008 S2-index weak crops
+  per epoch: `--train-on both --weak-labels s2index --weak-per-epoch 1008`.
+- For any model, weak data should mean the S2-index labels. A pixel table of
+  the Otsu weak chips is likely to lower the score of a tabular model in the
+  same way.
+- The code trains on weak chips with Sentinel-1 only, so none of this has
+  been tested for the Sentinel-1 + Sentinel-2 U-Net.
+- Still open: leave-one-event-out for the U-Net, and the final score on the
+  test chips and Bolivia, which is run once.
