@@ -11,7 +11,13 @@ uses whole hand-labeled chips; the checkpoint with the best validation IoU is
 kept, and its decision threshold is the one with the best validation IoU.
 
 Weakly labeled chips from the held-out Bolivia event are never used. The test
-chips and the Bolivia event are scored only with --final.
+chips and the Bolivia event are scored only with --final, which is for the one
+model chosen on validation:
+
+    python scripts/train_unet.py --final --bolivia-predictions predictions/bolivia_unet
+
+--bolivia-predictions also writes the Bolivia per-pixel probabilities for the
+dashboard (see floodmap/predictions.py).
 """
 
 from __future__ import annotations
@@ -30,6 +36,7 @@ from floodmap.data import HELD_OUT_SPLITS, ChipReader, data_root, split_chips, w
 from floodmap.metrics import score_chips
 from floodmap.models.unet import UNet, masked_bce_dice
 from floodmap.normalize import NormStats
+from floodmap.predictions import prediction_table, write_prediction_table
 from floodmap.segmentation import ChipDataset, predict_chips
 
 RESULTS = Path(__file__).resolve().parent.parent / "results"
@@ -78,7 +85,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--out", type=Path, help="output directory (default: results/unet_<inputs>[_<train-on>])")
     parser.add_argument("--final", action="store_true", help="also score the held-out test chips and Bolivia")
-    return parser.parse_args()
+    parser.add_argument("--bolivia-predictions", type=Path,
+                        help="with --final, write Bolivia per-pixel predictions to this new folder")
+    args = parser.parse_args()
+    if args.bolivia_predictions and not args.final:
+        parser.error("--bolivia-predictions requires --final")
+    if args.bolivia_predictions and args.bolivia_predictions.exists():
+        parser.error(f"{args.bolivia_predictions} already exists; choose a new folder")
+    return args
 
 
 def build_train_loader(args, root: Path, stats: NormStats, generator: torch.Generator) -> DataLoader:
@@ -205,10 +219,15 @@ def main() -> None:
     if args.final:
         print("scoring held-out splits; do this once, for the final model only")
         for split in HELD_OUT_SPLITS:
-            held_out = score_chips(predict_chips(model, split_chips(split, root), reader, stats, use_s2, device), reader)
+            predictions = list(predict_chips(model, split_chips(split, root), reader, stats, use_s2, device))
+            held_out = score_chips(predictions, reader)
             metrics[split] = {"threshold": threshold, **held_out.pooled(threshold).as_dict(),
                               "per_event": {e: c.as_dict() for e, c in held_out.per_event(threshold).items()}}
             held_out.chip_table(threshold).to_csv(out / f"chips_{split}.csv", index=False)
+            if split == "bolivia" and args.bolivia_predictions:
+                write_prediction_table(prediction_table(predictions, reader, threshold), args.bolivia_predictions)
+                metrics["bolivia_predictions"] = str(args.bolivia_predictions)
+                print(f"wrote Bolivia per-pixel predictions to {args.bolivia_predictions}")
 
     (out / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
     at_half, best = scores.pooled(0.5), scores.pooled(threshold)

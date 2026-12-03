@@ -344,6 +344,20 @@ thresholds, the default) or `otsu` (Sentinel-1 Otsu threshold). Validation
 always uses the hand-labeled chips. Give each of these runs its own `--out`
 folder.
 
+For the one model chosen on validation, `--final` scores the test chips and
+Bolivia, and `--bolivia-predictions` also writes the Bolivia predictions for
+the dashboard:
+
+```bash
+python scripts/train_unet.py --final --bolivia-predictions predictions/bolivia_unet
+```
+
+The folder is Parquet partitioned by event, one row per valid pixel:
+`chip_id`, `event`, `row`, `col`, the reference `label`, the probability
+`p_water`, `pred_water` (1 where `p_water` is at or above the validation
+threshold) and `perm_water`. `floodmap/predictions.py` builds the same table
+from any model's probability maps. Do not use these rows to retune a model.
+
 ### Reference results
 
 Validation split: 89 chips, 20.3 million scored pixels, 11.0% water. These are
@@ -386,6 +400,7 @@ what the commands above print, to check a setup against. One run each, seed 0.
 | `floodmap/metrics.py` | IoU, precision, recall, per-event and per-chip tables |
 | `floodmap/tabular.py` | pixel tables, XGBoost scoring of whole chips |
 | `floodmap/segmentation.py` | chip datasets, U-Net scoring of whole chips, checkpoint loading |
+| `floodmap/predictions.py` | per-pixel prediction tables for the dashboard |
 | `floodmap/models/` | candidate models, one module each |
 | `scripts/` | command-line entry points |
 | `artifacts/` | small files every run shares, such as the normalization statistics |
