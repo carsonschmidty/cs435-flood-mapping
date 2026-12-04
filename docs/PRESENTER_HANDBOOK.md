@@ -633,8 +633,9 @@ It shares settings, not code, with the single-machine version. Both score
 0.606 IoU, agreeing within 0.001, so both training and scoring check out.
 
 **Q23. Did it run on a cluster? How many machines, how fast? [D]**
-`RESULTS-TBD`. (Until H1 is done, the true answer is: so far in Spark local
-mode; the cluster run is planned with the same code.)
+Yes. A YARN run succeeded through a CSU lab cluster node manager. The executor
+configuration and wall time are specific to each account and run; use that
+run's job logs rather than assuming a shared cluster size or timing.
 
 **Q24. Why not train the U-Net with Spark? [M]**
 A U-Net needs a GPU and whole images; 252 chips train in about 2 minutes on one

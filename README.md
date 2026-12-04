@@ -6,10 +6,10 @@ the [Sen1Floods11](https://github.com/cloudtostreet/Sen1Floods11) dataset, and
 from it a ranked list of the chips with the most flooding.
 
 This repository holds the project code and reproduction instructions. The
-hand-labeled and Otsu weak-label Spark Parquet tables have been generated in
-HDFS; they are not included here. A local Bolivia dashboard is available at
-`scripts/visualization/app.py`; baseline models and the triage workflow remain
-in progress.
+documented workflow generates hand-labeled and weak-label Spark Parquet tables
+in HDFS; generated tables are not bundled here. The Bolivia dashboard entry
+point is `scripts/visualization/app.py` and requires staged input rasters and
+prediction tables.
 
 - [docs/ROADMAP.md](docs/ROADMAP.md): the proposal as numbered steps, with what
   is done and what is left.
@@ -256,8 +256,9 @@ pixel table instead of sampling the chips.
 
 ### XGBoost on Spark
 
-For the Frankfort YARN training setup, baseline, validation tuning, and the
-completed weak-data sensitivity experiment with recorded results, see
+For Spark/YARN training through the node manager assigned to your CSU lab
+cluster account, including baseline, validation tuning, and weak-data
+sensitivity experiments, see
 [Reproducing the Spark XGBoost experiments](docs/XGBOOST_EXPERIMENTS.md).
 
 ```bash
@@ -330,7 +331,7 @@ are separate tables, not rows to concatenate as independent examples.
   `leave_one_event_out.json`.
 - The saved `model.json` loads with plain XGBoost, so a model trained on the
   cluster can be used without Spark.
-- The reference XGBoost scores were produced in local Spark mode. For the
+- The reference XGBoost scores were produced in single-machine Spark mode. For the
   cluster experiment commands below, run with YARN and ensure `floodmap`,
   XGBoost, and its dependencies are available to the driver and executors.
 
@@ -396,9 +397,9 @@ The predictions Parquet contains one row per valid evaluated pixel:
 `chip_id`, `event`, `row`, `col`, reference `label`, probability `p_water`,
 thresholded `pred_water`, and `perm_water` when available. It is intended for
 post-selection analysis and dashboard rendering; do not use Bolivia results
-to retune the model. The model and metrics are written under the local
-`--out` directory on the driver; copy that small directory to HDFS after the
-run if it needs to persist beyond the login-node workspace:
+to retune the model. The model and metrics are written under the `--out` directory on the
+submitting node. Copy that directory to HDFS if it needs to persist beyond
+the node's workspace:
 
 ```bash
 hadoop fs -mkdir -p "/user/$USER/data/floodmap/models"
@@ -478,7 +479,8 @@ what the commands above print, to check a setup against. One run each, seed 0.
   with weak chips added, trained against their S2-index labels (`--train-on
   both --weak-labels s2index --weak-per-epoch 1008`). Its input stays
   Sentinel-1 only. Otsu weak labels lower the score instead.
-  `docs/RESULTS.md` has the full comparison.
+  The full weak-label study is in `docs/UNET_EXPERIMENTS.md`; final model
+  comparisons are in `docs/RESULTS.md`.
 - Sentinel-2 adds about 0.2 IoU to either model. Three cautions before leaning
   on that: the hand labels were drawn with the optical image in view, no cloud
   mask is applied yet, and optical imagery is often missing under cloud during
@@ -486,17 +488,31 @@ what the commands above print, to check a setup against. One run each, seed 0.
 
 ## Layout
 
-| Path | Purpose |
-|---|---|
-| `floodmap/data.py` | splits, chip reading, the valid-pixel rule |
-| `floodmap/normalize.py` | clipping and standardization |
-| `floodmap/columns.py` | column names of the pixel table |
-| `floodmap/features.py` | per-pixel features for the tabular models |
-| `floodmap/metrics.py` | IoU, precision, recall, per-event and per-chip tables |
-| `floodmap/tabular.py` | pixel tables, XGBoost scoring of whole chips |
-| `floodmap/segmentation.py` | chip datasets, U-Net scoring of whole chips, checkpoint loading |
-| `floodmap/predictions.py` | per-pixel prediction tables for the dashboard |
-| `floodmap/models/` | candidate models, one module each |
-| `scripts/` | command-line entry points |
-| `artifacts/` | small files every run shares, such as the normalization statistics |
-| `tests/` | unit tests; none of them needs the dataset |
+```text
+.
+├── artifacts/              # shared metadata and saved EDA/evaluation artifacts
+├── data/                    # optional inputs and dashboard staging (git-ignored)
+├── docs/                    # experiment reports, results, and project guides
+├── figures/                 # generated EDA plots
+├── floodmap/                # reusable Python package
+│   ├── models/              # U-Net and XGBoost model implementations
+│   ├── data.py              # dataset splits, chip reading, valid-pixel rules
+│   ├── features.py          # tabular model features
+│   ├── metrics.py           # pooled, per-event, and per-chip metrics
+│   ├── segmentation.py      # U-Net datasets, scoring, and checkpoint loading
+│   ├── tabular.py           # pixel-table model scoring
+│   ├── predictions.py       # per-pixel prediction tables
+│   └── dashboard_data.py    # dashboard raster loading and rendering
+├── results/                 # generated model checkpoints and run outputs (git-ignored)
+├── scripts/                 # data, training, scoring, and EDA entry points
+│   ├── cluster/             # CSU Spark/YARN setup and run helpers
+│   └── visualization/       # dashboard app and Bolivia data staging
+├── tests/                   # unit and integration tests
+├── pyproject.toml           # package metadata and dependencies
+└── README.md
+```
+
+The `data/` and `results/` paths are user-populated working directories and
+may not exist in a fresh checkout. They are git-ignored. Experiment details
+are in `docs/UNET_EXPERIMENTS.md` and `docs/XGBOOST_EXPERIMENTS.md`, while
+`docs/RESULTS.md` consolidates final model and Otsu comparisons.

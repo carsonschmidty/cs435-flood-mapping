@@ -1,8 +1,9 @@
 # Reproducing the Spark XGBoost experiments
 
 This guide covers the S1-only distributed XGBoost baseline, validation tuning,
-and fixed-budget weak-label sensitivity experiment run on CSU Frankfort. The
-Parquet data is stored in HDFS, not in this repository. See
+and fixed-budget weak-label sensitivity experiments run with Spark/YARN through
+a CSU lab cluster node manager. The Parquet data is stored in HDFS, not in
+this repository. See
 [REPRODUCING_PARQUET.md](./REPRODUCING_PARQUET.md) for how those tables were
 generated.
 
@@ -26,14 +27,14 @@ comes from hand-labeled training data. Spark's stratified `sampleBy` is
 probabilistic, so the realized row count and proportions may differ slightly
 from their targets.
 
-## Prepare the Frankfort environment
+## Prepare the Spark/YARN environment
 
-Run from the project directory. The Python environment used by the Spark
-driver and executors must have XGBoost 2 or later, including its Spark
-integration, available alongside the project's required packages:
+Run from the project root, submitting through the node manager assigned to
+your CSU lab cluster account. The Python environment used by the Spark driver
+and executors must have XGBoost 2 or later, including its Spark integration,
+available alongside the project's required packages:
 
 ```bash
-cd ~/code/cs435/final_project/cs435-flood-mapping
 set -e
 
 SPARK_PYTHON="$HOME/venvs/floodmap-ingest/bin/python"
@@ -56,8 +57,12 @@ SPARK_ARGS=(
 ```
 
 The venv path must be usable by YARN executors as well as the driver. Model,
-metrics, and CSV outputs go to the `--out` directory on the Frankfort driver.
-Use a new output directory if you want to preserve an earlier run.
+metrics, and CSV outputs go to the `--out` directory on the submitting node.
+The executor allocation shown above is an example; adjust it to the resources
+available to your account.
+Generated output directories are not guaranteed to be present in a fresh
+checkout; preserve or transfer any runs you need, and use a new output
+directory to avoid overwriting an earlier run.
 
 ## 1. Hand-only baseline and parameter tuning
 
@@ -136,8 +141,8 @@ establish that one setting is meaningfully better. Depth 8, learning rate
 
 The planned sensitivity comparison uses three seeds for each training mixture:
 0% weak data (hand-only), then 25%, 50%, 75%, and 100% weak Otsu data. The
-hand-only seed-0 result is already available from the tuning run; this command
-runs hand-only seeds 1 and 2, then the four weak shares for all three seeds:
+seed-0 hand-only result comes from the tuning run; this command runs
+hand-only seeds 1 and 2, then the four weak shares for all three seeds:
 
 ```bash
 ROUNDS=400
@@ -229,10 +234,10 @@ RAW="hdfs:///user/$USER/data/sen1floods11/v1.1/data/flood_events/WeaklyLabeled"
 hadoop fs -count "$RAW/S1Weak" "$RAW/S2IndexLabelWeak"
 ```
 
-The current HDFS check found 4,384 files in each directory; therefore no
-additional download or HDFS upload is needed for this setup. If either
-directory is missing in another environment, download the dataset's weak S1
-chips and labels locally with `--weak` (this does not download the separate
+The recorded HDFS check found 4,384 files in each directory. Verify the
+directories in your own HDFS account before relying on those inputs. If either
+directory is missing, download the dataset's weak S1 chips and labels to a
+staging directory with `--weak` (this does not download the separate
 S2Weak imagery):
 
 ```bash
@@ -352,8 +357,9 @@ Treat the replacement and additive runs as validation experiments. Do not pass
 `--final` or score test or Bolivia while comparing configurations. The
 selected model's final evaluation was run once after configuration selection;
 see [RESULTS.md](./RESULTS.md). Sensitivity outputs (`metrics.json`, model
-files, and `chips_valid.csv`) are stored in the corresponding `results/` run
-folders on the Frankfort driver.
+files, and `chips_valid.csv`) were written under the corresponding `results/`
+run folders on the submitting node. These generated run folders are not
+included in the repository.
 
 ### S2-index validation results
 
