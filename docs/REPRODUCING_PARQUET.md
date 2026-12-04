@@ -1,10 +1,10 @@
 # Reproducing the Sen1Floods11 Parquet tables
 
-This guide recreates the hand-labeled pixel tables and the Otsu weak-label
-table on the CSU Frankfort cluster. The data and outputs live in HDFS; they are
-not stored in this repository. The `spark_ingest.py` job reads each GeoTIFF
-from HDFS, processes chips on Spark executors, and writes event-partitioned
-Parquet.
+This guide recreates the hand-labeled pixel tables and weak-label tables in
+HDFS using Spark jobs submitted through the node manager assigned to your CSU
+lab cluster account. Generated Parquet outputs are not stored in this
+repository. The `spark_ingest.py` job reads each GeoTIFF from HDFS, processes
+chips on Spark executors, and writes event-partitioned Parquet.
 
 ## What the job produces
 
@@ -30,16 +30,16 @@ ID, row/column, radar features, and label. Hand-labeled rows also include
 uses the alternative Sentinel-2 water-index labels and is a separate
 experiment, not additional independent rows.
 
-## 1. Download the inputs to local staging
+## 1. Download the inputs to a staging directory
 
-From the project directory, download the Sentinel-1 hand data and weak data,
-without the optional hand Sentinel-2 imagery:
+From the project directory, download the Sentinel-1 hand data and weak data
+to a staging directory, without the optional hand Sentinel-2 imagery:
 
 ```bash
 python scripts/download_data.py --root . --no-s2 --weak
 ```
 
-The local tree should include `./v1.1/`. The downloader skips files already
+The staging tree should include `./v1.1/`. The downloader skips files already
 present with their expected size, so this also resumes an interrupted download.
 It downloads metadata, hand labels and masks, weak Sentinel-1 imagery, and
 both weak label sources. Do not use `--weak-s2`; those imagery files are not
@@ -73,27 +73,32 @@ hadoop fs -ls "/user/$USER/data/sen1floods11/v1.1/data/flood_events"
 hadoop fs -du -s -h "/user/$USER/data/sen1floods11/v1.1"
 ```
 
-Keep the local staging copy until the HDFS inputs and Parquet outputs have
-been verified.
+Keep the staging copy until the HDFS inputs and Parquet outputs have been
+verified.
 
 ## 3. Prepare the Spark Python environment
 
-Frankfort's Spark installation supplies PySpark. The driver and YARN executors
-must use a Python environment containing NumPy, pandas, PyArrow, Rasterio, and
-SciPy. In the successful cluster run, the environment was at
-`$HOME/venvs/floodmap-ingest`; use the actual path if yours differs:
+Use the Spark installation available to your CSU lab cluster account. The
+driver and YARN executors must use a Python environment containing NumPy,
+pandas, PyArrow, Rasterio, and SciPy. Set `SPARK_PYTHON` to an environment
+path that is accessible to the YARN executors; this example can be changed to
+match your setup:
 
 ```bash
-export PYSPARK_DRIVER_PYTHON="$HOME/venvs/floodmap-ingest/bin/python"
-export PYSPARK_PYTHON="$HOME/venvs/floodmap-ingest/bin/python"
+SPARK_PYTHON="$HOME/venvs/floodmap-ingest/bin/python"
+export PYSPARK_DRIVER_PYTHON="$SPARK_PYTHON"
+export PYSPARK_PYTHON="$SPARK_PYTHON"
 
 "$PYSPARK_DRIVER_PYTHON" -c \
   'import numpy, pandas, pyarrow, rasterio, scipy; print("ingest dependencies available")'
 ```
 
 The venv path and packages must also be available on YARN executor nodes.
-Frankfort's successful run used Spark 4.1.1 and Java 17. Package the project
-code for distribution to executors:
+A recorded cluster run used Spark 4.1.1 and Java 17; versions and resource
+availability may differ between cluster accounts. Treat the executor
+allocation in the commands below as an example and adjust it to your
+account's scheduler limits. Package the project code for distribution to
+executors:
 
 ```bash
 zip -r floodmap.zip floodmap

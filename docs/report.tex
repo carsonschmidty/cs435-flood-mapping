@@ -71,7 +71,7 @@ Every model in our pipeline outputs a per-pixel water probability $p \in [0,1]$ 
 \begin{enumerate}
     \item \textbf{Otsu Threshold Reference (\texttt{score\_otsu.py}):} The dataset's unsupervised radar baseline \cite{otsu1979threshold}. It requires no training and establishes the minimum performance floor (0.507 validation IoU) that learned models must beat.
     \item \textbf{Spark MLlib Baselines (\texttt{train\_rf\_spark.py}, planned Logistic Regression \& NDWI):} Distributed linear and tree-ensemble baselines using \texttt{pyspark.ml.Pipeline} with \texttt{VectorAssembler} and \texttt{RandomForestClassifier} (or \texttt{LogisticRegression} with \texttt{StandardScaler}). These validate Spark MLlib scalability on the Parquet pixel tables.
-    \item \textbf{XGBoost Pixel Classifier (\texttt{train\_xgboost.py}, \texttt{train\_xgboost\_spark.py}):} Gradient-boosted decision trees \cite{chen2016xgboost} trained on tabular pixel features both locally and distributed via \texttt{SparkXGBClassifier}. Because decision trees lack spatial awareness, we supply 3$\times$3 and 7$\times$7 window means and standard deviations of VV and VH backscatter. Both implementations share identical hyperparameters (400 rounds, max depth 8, learning rate 0.1, histogram splits, 0.8 row/column subsampling).
+    \item \textbf{XGBoost Pixel Classifier (\texttt{train\_xgboost.py}, \texttt{train\_xgboost\_spark.py}):} Gradient-boosted decision trees \cite{chen2016xgboost} trained on tabular pixel features both locally and distributed via \texttt{SparkXGBClassifier}. Because decision trees lack spatial awareness, we supply 3$\times$3 and 7$\times$7 window means and standard deviations of VV and VH backscatter. The selected depth-8 configuration uses 400 rounds, a learning rate of 0.05, histogram splits, and 0.8 row/column subsampling.
     \item \textbf{U-Net (\texttt{floodmap/models/unet.py}):} A 7.8M-parameter 2D convolutional encoder-decoder with skip connections \cite{ronneberger2015unet} trained on 256$\times$256 random crops using a masked binary cross-entropy + soft Dice loss (\texttt{masked\_bce\_dice}). Unlike tabular models, U-Net learns multi-scale spatial context directly from whole chips, preserving sharp flood boundaries while handling class imbalance through the Dice term.
 \end{enumerate}
 
@@ -121,7 +121,7 @@ The exported Parquet pixel table contains \texttt{chip\_id}, \texttt{event}, \te
 \subsection{Computing Frameworks, APIs, and Clusters}
 \begin{itemize}
     \item \textbf{Frameworks and APIs:} Apache Spark 4.1.1 (PySpark SQL, \texttt{mapInPandas}, Spark MLlib), HDFS, Apache Parquet / PyArrow, \texttt{xgboost.spark}, PyTorch, Rasterio, NumPy, SciPy, and pandas.
-    \item \textbf{CSU Frankfort YARN Cluster:} Used for distributed Spark ingest (\texttt{spark\_ingest.py}) with Spark 4.1.1, Java 17, 4 executors, 4 cores per executor, 4\,GB executor memory, and 1\,GB memory overhead.
+    \item \textbf{CSU lab-cluster YARN environment:} Used for distributed Spark ingest (\texttt{spark\_ingest.py}) with Spark 4.1.1, Java 17, 4 executors, 4 cores per executor, 4\,GB executor memory, and 1\,GB memory overhead.
     \item \textbf{CSU Beijing Standalone Cluster:} Used for distributed Spark EDA (\texttt{eda\_spark.py}) with Spark 4.1.1, 4 executors across 3 hosts (1 core and 1\,GiB heap per executor, 16 partitions), completing full train/valid EDA over 682 GeoTIFFs in 17.1\,s.
     \item \textbf{GPU Workstation:} Used for all U-Net training and scoring: one NVIDIA GeForce RTX 5070 Ti (16\,GB) with PyTorch 2.15 and mixed-precision training. A 40-epoch run takes 2.5 to 7 minutes depending on how many weak chips are added per epoch; the final model trained in 217\,s.
     % TODO: Add final Spark MLlib / LOEO cluster run timings.
@@ -209,7 +209,6 @@ Each selected model was trained once more and scored a single time on the 90 tes
 \textbf{Model} & \textbf{IoU} & \textbf{Prec.} & \textbf{Rec.} & \textbf{Area err.} & \textbf{IoU} & \textbf{Prec.} & \textbf{Rec.} \\
 \midrule
 Otsu reference & 0.555 & 0.682 & 0.748 & 6.19 & --- & --- & --- \\
-XGBoost, hand only & 0.636 & 0.803 & 0.753 & 3.70 & 0.593 & --- & --- \\
 XGBoost, 25\% S2-index weak & 0.638 & 0.811 & 0.749 & 3.68 & 0.593 & 0.888 & 0.641 \\
 U-Net, hand + S2-index weak & \textbf{0.682} & 0.812 & 0.810 & \textbf{2.94} & \textbf{0.675} & 0.848 & 0.767 \\
 \bottomrule
@@ -264,7 +263,7 @@ Table~\ref{tab:contributions} summarizes the division of responsibilities across
 Carter & Problem formulation, dataset acquisition and split/holdout rules (A1--A2), event metadata and chip locations (A7), Spark ingest and cloud flag (A5--A6), and Spark EDA verification on the CSU cluster (B1--B2). \\
 Vance & Big Data architecture and pipeline integration, Spark preprocessing and HDFS/Parquet reproduction (A5, H1), Spark MLlib Random Forest implementation (C4), and cluster resource/timing documentation. \\
 Carson & Shared modeling core (chip reading, valid-pixel rule, features, and unified scoring in \texttt{floodmap}), XGBoost and U-Net implementations (C5--C6), U-Net weak-label experiments (D1, D3--D4), final U-Net test and Bolivia scoring with released weights (E4), per-pixel prediction tables for the dashboard, and the triage list (F1--F2). \\
-Leo & Evaluation metrics and unified scoring (\texttt{floodmap/metrics.py}), A8 Spark-vs-local parity verification, final held-out test and Bolivia scoring (E4), and flood triage list / dashboard (F1--F2, G1). \\
+Leo & Spark ingest implementation (\texttt{scripts/spark\_ingest.py}), distributed XGBoost experiments \texttt{scripts/xgboost\_distributed.py} (C5), final held-out test and Bolivia results reporting (E4), and Bolivia dashboard implementation (G1). \\
 \bottomrule
 \end{tabular}
 \end{table}

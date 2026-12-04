@@ -5,10 +5,10 @@ code. After working through this handbook you should be able to explain what
 the system does, how it is built, why each choice was made, and answer
 questions about it.
 
-> **Results are not final.** Every number marked `RESULTS-TBD` is filled in
-> when the final runs are done (see [ROADMAP.md](ROADMAP.md), step I1). The
-> numbers already here are validation results from the README and will not
-> change.
+> Selected-model, weak-label, and triage results are recorded below. Remaining
+> `RESULTS-TBD` markers refer to work that has not been completed, such as the
+> MLlib baselines, leave-one-event-out evaluation, and measured cluster timing;
+> see [ROADMAP.md](ROADMAP.md), step I1.
 
 ## Contents
 
@@ -53,7 +53,7 @@ Every Q&A answer has four parts. Keep it to about 20 seconds.
 > test pixels into training. **Evidence:** the dataset's own split files are
 > chip-level, and Bolivia is held out as an entire event. **Limit:** chips from
 > the same event can still be in both train and test, which is why we also
-> report Bolivia and leave-one-event-out.
+> report Bolivia; leave-one-event-out is a planned additional check.
 
 ### When you do not know
 
@@ -213,7 +213,7 @@ flowchart TD
 
   SC[One scorer for all models<br/>IoU, precision, recall<br/>per event, per chip]
   TR[Triage list<br/>flooded area minus permanent water<br/>ranked, uncertain chips flagged]
-  DB[Dashboard<br/>map, side-by-side view, triage table]
+  DB[Dashboard<br/>map, one overlay at a time<br/>triage table planned]
 
   S1 & S2 & LB & JRC --> V --> N --> F --> PT
   PT --> XS
@@ -390,8 +390,9 @@ DeepLabV3+.
 
 **D20. Weak labels: the main experiment.**
 Do 4,384 noisy automatic chips help, compared with 252 hand-labelled ones?
-Three ways tested: mixed every epoch; weak only; weak first then fine-tune on
-hand labels. `RESULTS-TBD`.
+We tested Otsu and S2-index weak-label replacement, and adding S2-index weak
+crops to hand data. Weak-only training followed by fine-tuning remains unrun.
+See the weak-label results in section 6.
 
 ### Evaluation and triage
 
@@ -444,28 +445,42 @@ gets a human check.
   correct.
 - Differences under about 0.02 are noise (U-Net moves 0.01 between epochs).
 
-### The main question: do weak labels help? `RESULTS-TBD`
+### The main question: do weak labels help?
 
-| U-Net, radar only | IoU (mean of 3 seeds) | Spread |
-|---|---|---|
-| Hand labels only (252 chips) | `RESULTS-TBD` | |
-| Hand + weak, every epoch | `RESULTS-TBD` | |
-| Weak first, then fine-tune on hand | `RESULTS-TBD` | |
+| Model and training setting | Mean validation IoU | Seeds |
+|---|---:|---:|
+| U-Net, hand only | 0.652 | 6 |
+| U-Net, hand + 1,008 S2-index weak crops per epoch | 0.668 | 6 |
+| U-Net, hand + 3,024 S2-index weak crops per epoch | 0.669 | 3 |
+| Spark XGBoost, hand only | 0.606481 | 3 |
+| Spark XGBoost, 25% S2-index weak-row replacement | 0.606776 | 3 |
 
-One-sentence conclusion: `RESULTS-TBD`
+S2-index weak crops give the U-Net a small gain at 1,008 crops per epoch.
+For XGBoost, the selected 25% weak-row setting is effectively tied with
+hand-only. Otsu weak labels lower validation IoU as their share increases.
+The weak-only-then-fine-tune U-Net setting has not been run (D2). See
+[UNET_EXPERIMENTS.md](UNET_EXPERIMENTS.md) and
+[XGBOOST_EXPERIMENTS.md](XGBOOST_EXPERIMENTS.md) for the full comparisons.
 
 ### Leave-one-event-out (Spark models) `RESULTS-TBD`
 
 Mean IoU across held-out events, and the worst event: `RESULTS-TBD`
 
-### Final model, scored once `RESULTS-TBD`
+### Final models, scored once
 
-| | Test (90 chips) | Bolivia (15 chips) |
-|---|---|---|
-| Final model | `RESULTS-TBD` | |
-| IoU | `RESULTS-TBD` | `RESULTS-TBD` |
-| Precision / recall | `RESULTS-TBD` | `RESULTS-TBD` |
-| Flooded-area error per chip | `RESULTS-TBD` | `RESULTS-TBD` |
+The selected models were chosen on validation and scored once on test and
+Bolivia. Both use Sentinel-1 inputs; the U-Net uses hand labels plus 1,008
+S2-index weak crops per epoch, and Spark XGBoost uses 25% S2-index weak-row
+replacement.
+
+| Model | Test IoU (precision / recall) | Bolivia IoU (precision / recall) | Area MAE, test / Bolivia (pp) |
+|---|---|---|---|
+| U-Net | 0.682 (0.812 / 0.810) | 0.675 (0.848 / 0.767) | 2.94 / — |
+| Spark XGBoost | 0.638 (0.811 / 0.749) | 0.593 (0.888 / 0.641) | 3.68 / 4.80 |
+| Otsu reference | 0.555 (0.682 / 0.748) | Not scored | 6.19 / — |
+
+See [RESULTS.md](RESULTS.md) for the common-pixel comparison, per-event
+results, provenance, and Otsu reproduction steps.
 
 ### Cluster run `RESULTS-TBD`
 
@@ -473,10 +488,15 @@ Mean IoU across held-out events, and the worst event: `RESULTS-TBD`
 |---|---|---|---|---|---|
 | `RESULTS-TBD` | | | | | |
 
-### Triage `RESULTS-TBD`
+### Triage
 
-- Of the 10 most flooded test chips, how many are in our top 10: `RESULTS-TBD`
-- Share of chips flagged as uncertain, and their IoU vs the rest: `RESULTS-TBD`
+The list ranks chips by predicted flooded share and flags the 15% with the
+highest mean prediction entropy. On test, its flooded-share rank correlation
+is 0.821 and it finds 9 of the 10 most flooded chips in its top 10. The
+flagged-chip area error is 11.2 pp versus 1.5 pp for the rest. On Bolivia,
+rank correlation is 0.918 and flagged-chip error is 6.2 pp versus 2.5 pp for
+the rest. See [RESULTS.md](RESULTS.md#triage-list) for validation results and
+the complete details.
 
 ---
 
@@ -486,15 +506,18 @@ Raising these yourself shows you understand the work. Each has a short answer.
 
 1. **The optical gain is probably overstated.** The hand labels were drawn
    while looking at the optical image, so a model that sees the optical image
-   has an advantage on these labels. No cloud mask is applied yet. And in a
-   real flood the optical image is often blocked by clouds. That is why radar
+   has an advantage on these labels. The reported optical scores predate
+   applying our cloud heuristic. In a real flood the optical image is often
+   blocked by clouds. That is why radar
    only is the honest headline.
 2. **The U-Net numbers are slightly optimistic.** The best epoch was picked on
    the same validation chips we report. The mean of the last 10 epochs is
    0.629 (radar) and 0.847 (with optical). The test and Bolivia numbers do not
    have this problem.
-3. **One run per model so far.** Differences under about 0.02 IoU are not yet
-   evidence.
+3. **Replication differs by experiment.** Selected U-Net hand-only and
+   hand-plus-1,008 settings have six seeds; XGBoost weak-share runs have three,
+   while the initial XGBoost parameter grid used one seed per setting. Small
+   differences should be interpreted in light of those replication levels.
 4. **Our IoU is not the paper's IoU.** We pool pixels; the Sen1Floods11 paper
    averages per-chip IoU. Do not put them side by side as if equal.
 5. **Radar's known blind spots.** Flooded forest and flooded city streets can
@@ -502,16 +525,17 @@ Raising these yourself shows you understand the work. Each has a short answer.
    mountain shadows look dark like water. A model trained on 11 events has
    seen some of these, not all.
 6. **"Big data" is in the pixel table, not the raw files.** 14 GB of images is
-   not huge; 1.2 billion training rows with 11–13 features is. Be ready to say
-   this plainly.
-7. **Weak labels are noisy.** The radar threshold labels score only 0.507 IoU
-   against hand labels. Whether they still help is the main question.
-8. Items still open at the time of writing (see [ROADMAP.md](ROADMAP.md)):
-   `RESULTS-TBD` remove each line as it is done.
-   - Record Spark row counts and parity checks; optional S2-index weak table (A5, A8)
-   - NDWI, logistic regression and random forest baselines (C2–C4)
-   - Cloud mask (A6), EDA plots (B1–B4)
-   - Triage list and dashboard (F1, G1)
+   not huge; about 1.2 billion potential pixel rows, mostly weakly labeled
+   training data, is. Be ready to say this plainly.
+7. **Weak labels are noisy and their source matters.** Otsu-derived weak labels
+   lower validation IoU; S2-index weak labels give the U-Net a small gain and
+   leave XGBoost nearly unchanged.
+8. Items still open (see [ROADMAP.md](ROADMAP.md)):
+   - Complete the A5 ingest record with weak Otsu counts/shares and per-split timings.
+   - Run the NDWI, logistic regression, and random forest baselines (C2–C4).
+   - Run leave-one-event-out evaluation (E1) and record cluster wall-time comparisons (H1).
+   - Add the Bolivia descriptive EDA summary (B1).
+   - Add the geographic overview and triage table to the dashboard (G1); the current one-overlay-at-a-time design is intentional.
 
 ---
 
@@ -589,9 +613,10 @@ A map from the EU's JRC of where water normally is. We subtract it because a
 river in its usual bed is not flooding. Triage needs new water only.
 
 **Q14. Clouds in the optical images? [D]**
-No cloud mask in the dataset. The plan is a brightness and cirrus-band rule
-that marks cloudy pixels and treats their optical features as missing.
-`RESULTS-TBD` (status of the cloud mask).
+The dataset does not provide a cloud mask, so we implemented a brightness and
+cirrus-band heuristic that marks cloudy pixels and treats their optical
+features as missing. The optical model scores have not been rerun with this
+flag; see the caveat in section 6 and the B3 analysis in `EDA.md`.
 
 ### Spark
 
@@ -633,8 +658,9 @@ It shares settings, not code, with the single-machine version. Both score
 0.606 IoU, agreeing within 0.001, so both training and scoring check out.
 
 **Q23. Did it run on a cluster? How many machines, how fast? [D]**
-`RESULTS-TBD`. (Until H1 is done, the true answer is: so far in Spark local
-mode; the cluster run is planned with the same code.)
+Yes. A YARN run succeeded through a CSU lab cluster node manager. The executor
+configuration and wall time are specific to each account and run; use that
+run's job logs rather than assuming a shared cluster size or timing.
 
 **Q24. Why not train the U-Net with Spark? [M]**
 A U-Net needs a GPU and whole images; 252 chips train in about 2 minutes on one
@@ -664,9 +690,9 @@ strong model for tables, it trains in under a minute, and it is close with
 optical (0.829 vs 0.854).
 
 **Q29. XGBoost settings? [M]**
-Trees of depth 8, learning rate 0.1, each tree on 80% of rows and features,
-histogram splits, minimum leaf weight 10. On one machine, trees are added
-until validation loss stops improving; on Spark, 400 trees.
+The selected depth-8 configuration uses learning rate 0.05 and 400 trees, with
+80% row and feature subsampling, histogram splits, and minimum child weight 10.
+The initial hand-only reference used learning rate 0.1.
 
 **Q30. Why is the XGBoost threshold 0.8, not 0.5? [M]**
 It trained on 50% water against about 10% in reality, so its probabilities run
@@ -679,13 +705,18 @@ scratch is fast here (minutes). DeepLabV3+ was listed as a comparison.
 `RESULTS-TBD` if DeepLabV3+ was run.
 
 **Q32. Do weak labels help? [M]**
-`RESULTS-TBD`. It is the main experiment: 4,384 automatic chips vs 252 hand
-chips, tried three ways.
+S2-index weak crops raise the U-Net's mean validation IoU from 0.652 to
+0.668 with 1,008 crops per epoch. XGBoost's selected 25% S2-index replacement
+is effectively tied with hand-only (0.606776 vs 0.606481). Otsu weak labels
+lower both models' scores as their share rises. Weak-only U-Net pretraining
+followed by fine-tuning remains unrun.
 
 **Q33. How did you pick the final model? [E]**
 Screen all candidates on validation, take the best two, tune them on
 validation, pick by validation IoU, then score test and Bolivia once.
-`RESULTS-TBD` final choice.
+The selected U-Net uses hand labels plus 1,008 S2-index weak crops per epoch;
+the selected Spark XGBoost uses 25% S2-index weak-row replacement. Their test
+IoUs are 0.682 and 0.638, respectively. Full results are in `RESULTS.md`.
 
 ### Evaluation
 
@@ -706,30 +737,36 @@ Binary entropy of each pixel's probability: 0 when sure, 1 at 50/50. Averaged
 per chip. High average = model unsure = flag for review.
 
 **Q38. How good is the triage list? [E]**
-We compare each chip's predicted flooded share with the true one.
-`RESULTS-TBD` (error and top-10 overlap).
+On test, predicted-versus-true flooded-share rank correlation is 0.821, and
+9 of the 10 most flooded chips are in the list's top 10. The 15% flagged for
+review have 11.2 pp area error, versus 1.5 pp for the others. Bolivia's
+flagged chips have 6.2 pp error versus 2.5 pp for the rest. The full breakdown
+is in `RESULTS.md`.
 
 **Q39. Is your validation score honest? [E]**
-For XGBoost, yes. For U-Net, slightly high: the best epoch was picked on the
-same chips. The last-10-epoch mean is 0.629 radar, 0.847 with optical. Test and
-Bolivia are scored once and do not have this issue.
+Both models use validation to select settings and thresholds, so validation
+scores can be optimistic. U-Net also selects its best epoch on validation;
+its last-10-epoch mean is 0.629 for radar and 0.847 with optical. Test and
+Bolivia were held out and scored once.
 
 **Q40. What would you do with more time? [P]**
-More seeds per run; a proper cloud mask; more flood events; tackle flooded
-forest and urban areas, which radar finds hard; and running on new floods as
-the images arrive.
+More seeds per run; apply and evaluate the cloud heuristic in the optical
+models; add more flood events; tackle flooded forest and urban areas, which
+radar finds hard; and run on new floods as the images arrive.
 
 ### Curveballs
 
 **Q41. Does the optical result mean we should use optical? [M]**
-Not for a real flood product. The labels were drawn looking at the optical
-image, there is no cloud mask yet, and clouds usually hide the ground during
-floods. Radar only is the honest headline.
+Not as the final model input. The labels were drawn looking at the optical
+image, and the published optical scores predate application of our cloud
+heuristic. Clouds also hide the ground during floods, so radar-only remains
+the headline.
 
 **Q42. Flooded forest or cities? [M]**
 Known weakness of radar: water under trees or between buildings bounces the
 signal back brightly instead of away, so it looks like land. Our per-event
-breakdown shows where this costs us. `RESULTS-TBD` worst event.
+breakdown shows where this costs us: Pakistan is the lowest-IoU test event
+for both U-Net (0.281) and XGBoost (0.158).
 
 **Q43. Could this run in real time on a new flood? [P]**
 The model part is fast: a U-Net scores a whole chip in one pass on a GPU. The
@@ -737,9 +774,10 @@ bottleneck is getting a new radar image, since Sentinel-1 passes over a given
 place only every several days. We have not built or timed a live pipeline.
 
 **Q44. What did the EDA change? [D]**
-`RESULTS-TBD`. (Planned: sampling rates from the water share per event, clip
-thresholds from the backscatter distributions, and whether optical is worth
-using from the cloud share.)
+The roughly 9.5% water share motivated class-balanced training samples, and
+the backscatter distributions informed training-only 0.1–99.9 percentile
+clipping. VH separates water from land better than VV. The B3 cloud flag is
+implemented, but optical scores have not been rerun with it.
 
 **Q45. What's "Von"? [P]**
 `RESULTS-TBD`: the team defines it in one sentence or removes it from the
@@ -806,7 +844,9 @@ It trained on 50% water against about 10% in reality, so its probabilities run h
 </details>
 
 <details><summary>6. Two reasons the optical gain may be overstated.</summary>
-Hand labels were drawn while looking at the optical image; no cloud mask yet. (Third: in real floods the optical image is often clouded.)
+Hand labels were drawn while looking at the optical image; the reported
+optical scores predate applying the project's cloud heuristic. (Third: in
+real floods the optical image is often clouded.)
 </details>
 
 <details><summary>7. What is subtracted before computing a chip's flooded area, and why?</summary>

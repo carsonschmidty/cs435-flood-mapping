@@ -9,24 +9,26 @@ comparison.
 The dashboard displays Sentinel-1 imagery, and both final models use
 Sentinel-1 as their input. The selected XGBoost model uses 25% S2-index weak
 training labels, and the selected U-Net uses hand crops plus S2-index weak
-crops; neither model uses Sentinel-2 image features. The dashboard keeps the
-hand-only U-Net available separately for comparison. See
+crops; neither model uses Sentinel-2 image features. A hand-only U-Net
+comparison can also be displayed when its prediction table is staged. See
 [RESULTS.md](./RESULTS.md).
 
-## What is already available
+## Repository scripts and required outputs
 
 - `artifacts/chips.csv` lists the 15 Bolivia chip IDs, centers, event names,
   dates, and split.
 - `scripts/visualization/stage_bolivia_data.py` copies the Bolivia S1 imagery,
-  hand labels, JRC masks, and Otsu labels from HDFS.
+  hand labels, JRC masks, and Otsu labels from HDFS when run.
 - The XGBoost and U-Net `--final` flows score the test and Bolivia splits after
-  model selection. Their optional `--bolivia-predictions` output is the
-  dashboard hand-off.
+  model selection. Their optional `--bolivia-predictions` output can be used
+  by the dashboard.
 
 ## 1. Stage the Bolivia rasters
 
-Run on Frankfort from the project root. The dashboard data is kept in the
-project's git-ignored `data/` directory, not in your home directory:
+From the project root, run this command in an environment configured to access
+HDFS through the node manager assigned to your CSU lab cluster account. The
+command creates the staging output under the git-ignored `data/` path; that
+directory is not included in a fresh checkout:
 
 ```bash
 DASH="$PWD/data/floodmap-dashboard/bolivia"
@@ -46,7 +48,7 @@ bolivia/
 ```
 
 Existing raster files are skipped, so an interrupted stage can be resumed. To
-use a different HDFS path or local destination:
+use a different HDFS path or staging destination:
 
 ```bash
 python scripts/visualization/stage_bolivia_data.py \
@@ -121,11 +123,13 @@ spark-submit "${SPARK_ARGS[@]}" scripts/train_xgboost_spark.py \
 `--final` evaluates the held-out test and Bolivia splits using the threshold
 chosen on validation. `--bolivia-predictions` writes probabilities and
 thresholded predictions for all radar-valid pixels; unlabeled reference
-values remain `-1`. The completed run is recorded in
-`results/xgb_final_s2index_replace25_s0`; use a new HDFS prediction
+values remain `-1`. The recorded run wrote its outputs under
+`results/xgb_final_s2index_replace25_s0`; those generated files are not
+guaranteed to be present in another checkout. Use a new HDFS prediction
 destination for any additional final run.
 
-Copy the XGBoost output to the staged local data after the Spark job succeeds:
+Copy the XGBoost output into the staged dashboard data after the Spark job
+succeeds:
 
 ```bash
 DASH="$PWD/data/floodmap-dashboard/bolivia"
@@ -139,14 +143,18 @@ hadoop fs -get "$XGB_PRED" "$DASH/predictions/xgboost_s2index_replace25"
 successful XGBoost final run. The `hadoop fs -ls` check should show that
 directory before copying. Validate the staged predictions before making them
 the active `predictions/xgboost` overlay. Preserve any existing overlay under
-a different name rather than overwriting it. The previous hand-only overlay
-is retained locally as `predictions/xgboost_hand_only`.
+a different name rather than overwriting it. In the recorded setup, a
+hand-only overlay was kept as `predictions/xgboost_hand_only`; generated
+prediction folders are not included in the repository.
 
 ## 4. Get the selected S2-index weak U-Net predictions
 
-The selected U-Net is the one in [RESULTS.md](./RESULTS.md): all hand crops
-plus 1,008 S2-index weak crops per epoch. Its input is Sentinel-1 VV/VH only;
+The selected U-Net uses all hand crops plus 1,008 S2-index weak crops per
+epoch. Its input is Sentinel-1 VV/VH only;
 Sentinel-2 was used to generate the weak target masks, not as model input.
+The benchmark settings and validation experiments are in
+[UNET_EXPERIMENTS.md](./UNET_EXPERIMENTS.md); final model scores are in
+[RESULTS.md](./RESULTS.md).
 
 This model is already trained and has had its one scoring on test and Bolivia
 (validation IoU 0.672, test 0.682, Bolivia 0.675 at threshold 0.30). Do not
@@ -183,9 +191,8 @@ needed for the `U-Net` overlay.
 ### Project environment
 
 The dashboard in step 6 and the rebuild below both run in this environment.
-The system Python is read-only, so don't install into it. From the project
-root, create a writable environment that can reuse its installed PyTorch,
-then install the runtime dependencies and the local package:
+Use a writable Python environment with PyTorch available, then install the
+runtime dependencies and the project package:
 
 ```bash
 python -m venv --system-site-packages .venv
@@ -225,9 +232,9 @@ prediction files. Prediction rows are keyed by `chip_id`, `row`, and `col`;
 `label=-1` denotes an unlabeled reference pixel, not a missing prediction.
 
 The dashboard uses S1 as the base layer, the Otsu TIFF as the baseline, and
-the available XGBoost and U-Net Parquet outputs as selectable overlays. The
-hand-only U-Net remains available alongside the S2-index weak U-Net. No
-inference needs to run inside the dashboard.
+any staged XGBoost and U-Net Parquet outputs as selectable overlays. A
+hand-only U-Net overlay appears alongside the S2-index weak U-Net when its
+prediction table is staged. No inference needs to run inside the dashboard.
 
 ## 6. Run the dashboard
 
