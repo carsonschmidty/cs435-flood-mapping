@@ -207,3 +207,59 @@ The run also wrote the Bolivia prediction table (2,824,434 rows, 19 MB; IoU
 computed from the table is the same 0.675) and `chips_bolivia.csv`, one row per
 chip with true and predicted flooded area, IoU and mean uncertainty, which is
 what the dashboard's triage list needs.
+
+### Common test-set comparison
+
+The comparison uses the 90 official Sen1Floods11 v1.1 hand-labeled test
+chips. The test manifest SHA-256 is
+`8b598c9438042f3ed8aed4484268387fae1aa5b660882e1c5b4c1218eba63d67`.
+Both available runs use the same 20,443,959 valid pixels (hand label 0 or 1
+and both radar bands finite). Water IoU, precision, and recall use pooled
+pixel counts. Flooded-area error is the mean absolute difference in
+non-permanent-water flood fractions per chip, over the 88 chips with valid
+pixels, expressed in percentage points.
+
+| Test model | IoU | Precision | Recall | Flooded-area error (pp) | Provenance |
+|---|---:|---:|---:|---:|---|
+| Dataset S1 Otsu | 0.5545 | 0.6820 | 0.7478 | 6.19 | Fixed `S1OtsuLabelHand` mask. No training or threshold selection. |
+| Published final S1 U-Net | 0.6822 | 0.8118 | 0.8104 | 2.94 | PR #11 and `weights-unet-s1-final` release. Hand labels plus 1,008 S2-index weak crops per epoch, S1 inputs, seed 0, epoch 32, validation threshold 0.30. |
+| Intended final Spark XGBoost | — | — | — | — | Dashboard instructions specify S1 hand-only, depth 8, learning rate 0.05, 400 rounds, seed 0, and a target of 5 million class-balanced rows. The matching tuning run selected 0.80 on validation. Final checkpoint and test artifacts remain unverified. |
+
+The published U-Net improves pooled test IoU over Otsu by 0.1277 and
+reduces mean flooded-area error by 3.24 percentage points. The hand-only
+radar U-Net described in dashboard PR #12 is a separate training protocol.
+The published score does not establish its test performance. XGBoost's
+validation IoU is not part of this test comparison.
+
+**Reproduce Otsu.** Place the 90 official test `S1OtsuLabelHand` GeoTIFFs
+alongside the test S1, label, and JRC rasters in the usual dataset layout.
+The baseline treats Otsu no-data as dry within the hand/radar valid mask.
+
+```bash
+python -m scripts.score_otsu --test --out results/otsu_test
+```
+
+The [saved baseline](../artifacts/evaluation/otsu_test/) contains the
+standard metrics and chip files plus a per-event CSV. The pooled Otsu
+confusion counts are TP 1,880,644, FP 876,827, FN 634,364, and TN 17,052,124.
+An independent GeoTIFF pass reproduced the counts for every event and
+matched both runs' valid, reference-water, and reference-flood counts
+chip by chip.
+
+**Verify U-Net.** The release archive's SHA-256 is recorded in the
+[prior artifact check](../artifacts/evaluation/unet_s1_final_check.json).
+Its `best.pt` has SHA-256
+`133add13ea8441b7b44ffb2de8c5ee7afe191dd96440aec30833b36f2b8f98e0`
+and embeds the same 0.30 threshold as the saved validation and test JSON.
+The release includes per-chip test summaries and a Bolivia pixel table.
+Test pixel predictions are absent from that release. Test confusion counts
+can be reconstructed from each saved chip's full-precision IoU and water
+counts, then summed by event. This check matched every saved event count
+and the pooled totals without running either model.
+
+**Pending handoff.** Leo can supply the final XGBoost run's `metrics.json`
+and `chips_test.csv`, plus checkpoint/hash and validation run identifier.
+If test outputs are absent, the selected checkpoint and its frozen
+validation threshold are needed for test-only inference. For the hand-only
+U-Net, confirm whether it belongs in the report comparison or only the
+dashboard and identify its checkpoint and validation threshold.

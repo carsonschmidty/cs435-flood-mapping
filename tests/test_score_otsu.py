@@ -67,3 +67,28 @@ def test_rejects_heldout_or_duplicate_chips_before_raster_access(tmp_path, monke
     monkeypatch.setattr("sys.argv", ["score_otsu.py", "--root", str(tmp_path)])
     with pytest.raises(ValueError, match=message):
         main()
+
+
+def test_explicit_test_mode_scores_only_test_rasters(tmp_path, monkeypatch):
+    root, out = tmp_path / "data", tmp_path / "out"
+    write_split(root, "train", ["Ghana_1"])
+    write_split(root, "valid", ["Ghana_2"])
+    write_split(root, "test", ["Ghana_3"])
+    write_chip(root, "Ghana_3", [1, 1, 0, 0, -1], [1, -1, 1, 0, 1])
+    monkeypatch.setattr("sys.argv", ["score_otsu.py", "--root", str(root), "--out", str(out), "--test"])
+    main()
+    metrics = json.loads((out / "metrics.json").read_text())
+    assert "valid" not in metrics and "bolivia" not in metrics
+    assert metrics["test"]["threshold"] == 0.5
+    assert [metrics["test"][k] for k in ("tp", "fp", "fn", "tn")] == [1, 1, 1, 1]
+    assert metrics["test"]["iou"] == pytest.approx(1 / 3)
+    assert pd.read_csv(out / "chips_test.csv").chip_id.tolist() == ["Ghana_3"]
+    assert pd.read_csv(out / "otsu_test_by_event.csv").valid_pixels.tolist() == [4]
+
+
+def test_explicit_test_mode_rejects_overlap(tmp_path, monkeypatch):
+    for split, chip in (("train", "Ghana_1"), ("valid", "Ghana_2"), ("test", "Ghana_1")):
+        write_split(tmp_path, split, [chip])
+    monkeypatch.setattr("sys.argv", ["score_otsu.py", "--root", str(tmp_path), "--test"])
+    with pytest.raises(ValueError, match="more than once"):
+        main()

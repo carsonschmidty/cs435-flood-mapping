@@ -258,6 +258,7 @@ because one-run differences under about 0.02 IoU are noise.
 - Write down which model, which inputs (radar only or radar + optical), and why, in `docs/DECISIONS.md` or the handbook's decision log. Radar only is the honest choice for a flood product, because clouds hide optical imagery during floods.
 
 #### E4 Score test and Bolivia once 🟡
+- **Test baseline:** [Common test-set comparison](RESULTS.md#common-test-set-comparison) verifies Otsu IoU 0.5545 and published U-Net IoU 0.6822 on the same 90 chips and 20,443,959 valid pixels. Final XGBoost test artifacts remain pending.
 - **Evidence:** [RESULTS.md](RESULTS.md#final-scores-on-the-test-chips-and-bolivia) reports the selected U-Net at validation threshold 0.30, with test IoU 0.682 and Bolivia IoU 0.675. Use its [saved release](https://github.com/carsonschmidty/cs435-flood-mapping/releases/tag/weights-unet-s1-final) for verification.
 - Run any remaining selected model once after E3. For Spark XGBoost, use `scripts/train_xgboost_spark.py --final` with the validation-selected configuration and `--bolivia-predictions` to save per-pixel predictions for the dashboard. Do not re-tune afterwards.
 - **Done when:** test IoU, Bolivia IoU, per-event table, and flooded-area error are copied into the handbook's results section.
