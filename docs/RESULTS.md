@@ -1,8 +1,9 @@
 # Results
 
-Experiment results beyond the single reference runs in the README. Everything
-here is scored on the **validation** chips (89 chips, 20.3 million scored
-pixels, 11.0% water). The test chips and Bolivia have not been scored.
+Experiment results beyond the single reference runs in the README. Model
+choices are made on the **validation** chips (89 chips, 20.3 million scored
+pixels, 11.0% water). The test chips and Bolivia are scored once per chosen
+model, in the last section, and nothing is tuned after that.
 
 ## U-Net and weak labels, Sentinel-1 only
 
@@ -50,7 +51,8 @@ Columns in the tables below:
 ### Replacing hand crops with weak crops
 
 1,008 crops per epoch in every row, so only the label source changes. This
-mirrors the fixed-budget weak-share experiment planned for XGBoost.
+mirrors the fixed-budget weak-share experiment run for XGBoost
+([XGBOOST_EXPERIMENTS.md](XGBOOST_EXPERIMENTS.md)).
 
 | Weak share | `--repeats` | `--weak-per-epoch` |
 |---|---|---|
@@ -143,11 +145,65 @@ threshold.
 
 - The radar-only U-Net to carry forward is hand + 1,008 S2-index weak crops
   per epoch: `--train-on both --weak-labels s2index --weak-per-epoch 1008`.
-- For any model, weak data should mean the S2-index labels. A pixel table of
-  the Otsu weak chips is likely to lower the score of a tabular model in the
-  same way. `scripts/spark_ingest.py --splits weak --weak-labels s2index`
-  writes the same radar features with the S2-index label column.
+- For any model, weak data should mean the S2-index labels. Spark XGBoost on
+  the Otsu weak table declines the same way, from 0.606 validation IoU with no
+  weak rows to 0.539 with only weak rows
+  ([XGBOOST_EXPERIMENTS.md](XGBOOST_EXPERIMENTS.md)).
+  `scripts/spark_ingest.py --splits weak --weak-labels s2index` writes the
+  same radar features with the S2-index label column.
 - The code trains on weak chips with Sentinel-1 only, so none of this has
   been tested for the Sentinel-1 + Sentinel-2 U-Net.
-- Still open: leave-one-event-out for the U-Net, and the final score on the
-  test chips and Bolivia, which is run once.
+- Still open: leave-one-event-out for the U-Net.
+
+## Final scores on the test chips and Bolivia
+
+Each chosen model is trained once more with `--final` and scored on the held-out
+chips at its validation threshold. Do not change a model listed here on the
+strength of these numbers.
+
+### U-Net, Sentinel-1 only
+
+```bash
+python scripts/train_unet.py --seed 0 --train-on both --weak-labels s2index --weak-per-epoch 1008 \
+    --final --out results/unet_final --bolivia-predictions predictions/bolivia_unet
+```
+
+Run with the code at commit `ea0e130`. Seed 0 is the default, not the best of
+the six. The run reproduces the seed-0 validation run exactly (IoU 0.672 at
+threshold 0.30, best epoch 32), so the model scored here is the one that was
+chosen.
+
+| Split | Chips | Scored pixels | Water | IoU | Precision | Recall |
+|---|---|---|---|---|---|---|
+| Validation | 89 | 20.3 million | 11.0% | 0.672 | 0.811 | 0.797 |
+| Test | 90 | 20.4 million | 12.3% | 0.682 | 0.812 | 0.810 |
+| Bolivia | 15 | 2.8 million | 16.0% | 0.675 | 0.848 | 0.767 |
+
+- The test score is no lower than the validation score, so choosing the
+  epoch and threshold on validation did not flatter the model.
+- Bolivia is a flood the model never saw, in training or in the weak chips,
+  and it scores about the same as the events it did see.
+
+Test IoU by event:
+
+| Event | IoU | Precision | Recall |
+|---|---|---|---|
+| Nigeria | 0.887 | 0.905 | 0.979 |
+| Mekong | 0.854 | 0.898 | 0.947 |
+| Sri-Lanka | 0.832 | 0.880 | 0.938 |
+| Spain | 0.717 | 0.783 | 0.895 |
+| India | 0.708 | 0.850 | 0.810 |
+| Paraguay | 0.671 | 0.771 | 0.838 |
+| Ghana | 0.589 | 0.880 | 0.640 |
+| USA | 0.560 | 0.642 | 0.813 |
+| Somalia | 0.484 | 0.676 | 0.630 |
+| Pakistan | 0.281 | 0.543 | 0.368 |
+
+Events differ a lot, and an event's test and validation chips can disagree
+(Sri-Lanka 0.832 here against 0.644 on validation, Pakistan 0.281 against
+0.504), because each event has only a few chips per split.
+
+The run also wrote the Bolivia prediction table (2,824,434 rows, 19 MB; IoU
+computed from the table is the same 0.675) and `chips_bolivia.csv`, one row per
+chip with true and predicted flooded area, IoU and mean uncertainty, which is
+what the dashboard's triage list needs.
