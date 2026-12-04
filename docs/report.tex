@@ -260,10 +260,10 @@ Table~\ref{tab:contributions} summarizes the division of responsibilities across
 \toprule
 \textbf{Team Member} & \textbf{Primary Contributions and Owned Tasks} \\
 \midrule
-Carter & Problem formulation, dataset acquisition and split/holdout rules (A1--A2), event metadata and chip locations (A7), Sentinel-2 cloud flag (A6), and Spark EDA verification on the CSU cluster (B1--B2). \\
-Vance & Big Data architecture and pipeline integration, HDFS/Parquet reproduction and cluster-run support, and cluster resource/timing documentation. \\
-Carson & Shared modeling core (chip reading, valid-pixel rule, features, and unified scoring in \texttt{floodmap}), XGBoost and U-Net implementations (C5--C6), U-Net weak-label experiments (D1, D3--D4), prediction export from released final U-Net weights, and triage implementation and quality measures (F1--F2). \\
-Leo & Spark ingest implementation (\texttt{scripts/spark\_ingest.py}), A8 Spark-vs-local parity verification, final held-out test and Bolivia results reporting (E4), and Bolivia dashboard implementation (G1). \\
+Carter & Problem formulation, dataset acquisition and split/holdout rules (A1--A2), event metadata and chip locations (A7), Spark ingest and cloud flag (A5--A6), and Spark EDA verification on the CSU cluster (B1--B2). \\
+Vance & Big Data architecture and pipeline integration, Spark preprocessing and HDFS/Parquet reproduction (A5, H1), Spark MLlib Random Forest implementation (C4), and cluster resource/timing documentation. \\
+Carson & Shared modeling core (chip reading, valid-pixel rule, features, and unified scoring in \texttt{floodmap}), XGBoost and U-Net implementations (C5--C6), U-Net weak-label experiments (D1, D3--D4), final U-Net test and Bolivia scoring with released weights (E4), per-pixel prediction tables for the dashboard, and the triage list (F1--F2). \\
+Leo & Spark ingest implementation (\texttt{scripts/spark\_ingest.py}), distributed XGBoost experiments \texttt{scripts/xgboost\_distributed.py} (C5), final held-out test and Bolivia results reporting (E4), and Bolivia dashboard implementation (G1). \\
 \bottomrule
 \end{tabular}
 \end{table}
