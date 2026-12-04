@@ -8,8 +8,8 @@ from it a ranked list of the chips with the most flooding.
 This repository holds the project code and reproduction instructions. The
 hand-labeled and Otsu weak-label Spark Parquet tables have been generated in
 HDFS; they are not included here. A local Bolivia dashboard is available at
-`scripts/visualization/app.py`; baseline models and the triage workflow remain
-in progress.
+`scripts/visualization/app.py` and `scripts/triage.py` writes the ranked triage
+list; the remaining baseline models are in progress.
 
 - [docs/ROADMAP.md](docs/ROADMAP.md): the proposal as numbered steps, with what
   is done and what is left.
@@ -199,7 +199,8 @@ probabilities.
 - **Per event and per chip.** The same counts give IoU for each flood event
   and a row per chip with its true and predicted flooded area and the mean
   uncertainty of its predictions. That per-chip table is the input to the
-  triage list.
+  triage list: `python scripts/triage.py --run results/<run>` ranks the chips
+  by predicted flooded share and flags the least certain 15% for review.
 
 ```python
 from floodmap.metrics import score_chips
@@ -440,11 +441,20 @@ the dashboard:
 python scripts/train_unet.py --final --bolivia-predictions predictions/bolivia_unet
 ```
 
-The folder is Parquet partitioned by event, one row per valid pixel:
-`chip_id`, `event`, `row`, `col`, the reference `label`, the probability
-`p_water`, `pred_water` (1 where `p_water` is at or above the validation
-threshold) and `perm_water`. `floodmap/predictions.py` builds the same table
-from any model's probability maps. Do not use these rows to retune a model.
+The folder is Parquet partitioned by event, one row per radar-valid pixel of
+the Bolivia chips: `chip_id`, `event`, `row`, `col`, the reference `label`
+(-1 where there is no hand label), the probability `p_water`, `pred_water`
+(1 where `p_water` is at or above the validation threshold) and `perm_water`.
+`floodmap/predictions.py` builds the same table from any model's probability
+maps. Do not use these rows to retune a model.
+
+A model that has had its final scoring should not go through `--final`
+again. To write the Bolivia table from its saved checkpoint, with no training
+and no scoring:
+
+```bash
+python scripts/export_unet_predictions.py --checkpoint results/unet_final/best.pt --out predictions/bolivia_unet
+```
 
 ### Reference results
 
@@ -496,6 +506,7 @@ what the commands above print, to check a setup against. One run each, seed 0.
 | `floodmap/tabular.py` | pixel tables, XGBoost scoring of whole chips |
 | `floodmap/segmentation.py` | chip datasets, U-Net scoring of whole chips, checkpoint loading |
 | `floodmap/predictions.py` | per-pixel prediction tables for the dashboard |
+| `floodmap/triage.py` | ranked triage list with a review flag, from the per-chip table |
 | `floodmap/models/` | candidate models, one module each |
 | `scripts/` | command-line entry points |
 | `artifacts/` | small files every run shares, such as the normalization statistics |
