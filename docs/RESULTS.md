@@ -295,3 +295,39 @@ and the pooled totals without running either model.
 The hand-only U-Net remains a separate dashboard comparison; the selected
 dashboard U-Net uses S2-index weak labels as training targets and Sentinel-1
 as its only input.
+
+## Triage list
+
+The triage list ranks chips by the share of their valid pixels the model
+predicts as flooded (water outside JRC permanent water), so the worst-hit
+chips come first. The 15% of chips with the highest mean prediction entropy
+are flagged for a person to review. The 15% was fixed before any held-out
+chip was ranked.
+
+```bash
+python scripts/triage.py --run results/unet_final
+```
+
+This reads the `chips_<split>.csv` files a run has already written and writes
+`triage_<split>.csv` and `triage.json` next to them. It loads no model and
+scores nothing again. For the final Sentinel-1 U-Net:
+
+| Split | Chips | Rank correlation | Most flooded found | Flagged | Area error, flagged | Area error, others |
+|---|---|---|---|---|---|---|
+| Validation | 86 | 0.833 | 9 of 10 | 13 | 7.0 pp | 1.7 pp |
+| Test | 88 | 0.821 | 9 of 10 | 13 | 11.2 pp | 1.5 pp |
+| Bolivia | 15 | 0.918 | 10 of 10 | 2 | 6.2 pp | 2.5 pp |
+
+- **Chips** leaves out the chips with no valid pixel.
+- **Rank correlation** is the Spearman correlation between predicted and
+  true flooded share.
+- **Most flooded found** is how many of the 10 truly most flooded chips are
+  in the first 10 of the list. Bolivia has only 15 chips, so its 10 of 10
+  says little; its rank correlation is the better figure.
+- **Area error** is the mean absolute difference between predicted and true
+  flooded share, in percentage points. On the flagged chips it is 2.5 times
+  (Bolivia) to 7 times (test) the error on the rest, so the review flag does
+  point at the chips where the predicted area is least reliable.
+- The flag's entropy cut-off is 0.179 bits on validation, 0.178 on test and
+  0.314 on Bolivia. It is set per list, as a share of the chips, not as one
+  fixed entropy value.
