@@ -435,9 +435,11 @@ thresholds, the default) or `otsu` (Sentinel-1 Otsu threshold). Validation
 always uses the hand-labeled chips. Give each of these runs its own `--out`
 folder.
 
-For the one model chosen on validation, `--final` scores the test chips and
-Bolivia, and `--bolivia-predictions` also writes the Bolivia predictions for
-the dashboard:
+For the one model chosen on validation, `--final` is the one-time test and
+Bolivia evaluation. It can also write the Bolivia predictions, but do not
+rerun it to stage the dashboard. Use the prediction table in the
+[`weights-unet-s1-final` release](docs/VISUALIZATION.md#4-get-the-selected-s2-index-weak-u-net-predictions)
+and follow the folder-naming instructions there:
 
 ```bash
 python scripts/train_unet.py --final --bolivia-predictions predictions/bolivia_unet
@@ -451,8 +453,8 @@ the Bolivia chips: `chip_id`, `event`, `row`, `col`, the reference `label`
 maps. Do not use these rows to retune a model.
 
 A model that has had its final scoring should not go through `--final`
-again. To write the Bolivia table from its saved checkpoint, with no training
-and no scoring:
+again. To rebuild a Bolivia table from an already-saved checkpoint, with no
+training and no scoring (the release table remains the dashboard source):
 
 ```bash
 python scripts/export_unet_predictions.py --checkpoint results/unet_final/best.pt --out predictions/bolivia_unet

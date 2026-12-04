@@ -5,7 +5,7 @@ Satellite Imagery and Machine Learning") into steps that a person or a coding
 agent can pick up and finish without asking anyone. Every step has the same
 fields, so it can be read top to bottom or searched by ID.
 
-Updated December 4, 2026; reviewed against checkout HEAD `94a06ba`.
+Updated December 4, 2026; reviewed against checkout HEAD `5488897`.
 
 **Status key:** ✅ done · 🟡 partly done · ⬜ not started · ❓ needs a team decision
 
@@ -52,7 +52,7 @@ Updated December 4, 2026; reviewed against checkout HEAD `94a06ba`.
 | 7 | **B1/B2 development-set EDA is verified with Spark; B3 and B4 results are recorded from single-machine analysis.** Bolivia's post-final descriptive B1 summary remains to be added. | Record the held-out event descriptively without using it to revise the selected models. | B1–B4 |
 | 8 | **The Bolivia chip viewer is implemented and intentionally shows one overlay at a time.** `scripts/triage.py` writes the ranked, flagged triage list; the geographic overview and showing that list in the app remain unimplemented. | These are remaining dashboard and end-user workflow features; multi-overlay display is out of scope. | F1–F2, G1 |
 | 9 | **The core weak-label comparisons are complete, but not every configuration is multi-seed.** U-Net's selected hand-only and hand-plus-1,008 settings have six seeds; XGBoost weak-share runs have three, while its initial parameter grid used one seed per setting. | Keep the differing replication levels visible when comparing small IoU differences. | D1–D5, E2 |
-| 10 | **Selected U-Net and XGBoost final scores are in `RESULTS.md`.** The presenter handbook still contains `RESULTS-TBD` placeholders. | Complete the presentation materials without implying unrun baselines. | E4, I1 |
+| 10 | **Selected-model, weak-label, and triage results are in `RESULTS.md` and the presenter handbook.** Remaining handbook placeholders cover incomplete work such as MLlib baselines, leave-one-event-out evaluation, and measured cluster timing. | Complete the presentation materials without implying unrun work. | E4, I1 |
 
 ### Small inconsistencies to fix before presenting
 
@@ -302,5 +302,5 @@ initial XGBoost parameter grid used one seed per configuration.
 
 #### I1 Report, slides, demo, handbook results 🟡
 - **Needs:** E4, F1, G1, H1
-- **Current status:** Final-model results are consolidated in `RESULTS.md`, but the presenter handbook still contains `RESULTS-TBD` markers, including placeholders for unrun baselines, leave-one-event-out evaluation, cluster measurements, and triage.
+- **Current status:** Final-model, weak-label, and triage results are consolidated in `RESULTS.md` and summarized in the presenter handbook. Remaining `RESULTS-TBD` markers are for incomplete work, including unrun baselines, leave-one-event-out evaluation, and cluster measurements.
 - **Do:** copy completed final and experiment results into [PRESENTER_HANDBOOK.md](PRESENTER_HANDBOOK.md), clearly label unrun work rather than inventing results, rehearse the Q&A, and record a backup demo video.

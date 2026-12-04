@@ -26,6 +26,10 @@ python scripts/train_unet.py --seed 0 --train-on both --weak-labels s2index --we
     --final --out results/unet_final --bolivia-predictions predictions/bolivia_unet
 ```
 
+This records the original one-time final evaluation, not the dashboard setup.
+Do not rerun `--final` to stage the dashboard; use the released prediction
+table as described in [VISUALIZATION.md](./VISUALIZATION.md).
+
 Run with the code at commit `ea0e130`. Seed 0 is the default, not the best of
 the six. The run reproduces the seed-0 validation run exactly (IoU 0.672 at
 threshold 0.30, best epoch 32), so the model scored here is the one that was
