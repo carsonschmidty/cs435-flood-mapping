@@ -9,7 +9,8 @@ This repository holds the project code and reproduction instructions. The
 documented workflow generates hand-labeled and weak-label Spark Parquet tables
 in HDFS; generated tables are not bundled here. The Bolivia dashboard entry
 point is `scripts/visualization/app.py` and requires staged input rasters and
-prediction tables.
+prediction tables. `scripts/triage.py` writes the ranked triage list from a run's
+saved per-chip tables.
 
 - [docs/ROADMAP.md](docs/ROADMAP.md): the proposal as numbered steps, with what
   is done and what is left.
@@ -199,7 +200,8 @@ probabilities.
 - **Per event and per chip.** The same counts give IoU for each flood event
   and a row per chip with its true and predicted flooded area and the mean
   uncertainty of its predictions. That per-chip table is the input to the
-  triage list.
+  triage list: `python scripts/triage.py --run results/<run>` ranks the chips
+  by predicted flooded share and flags the least certain 15% for review.
 
 ```python
 from floodmap.metrics import score_chips
@@ -441,11 +443,20 @@ the dashboard:
 python scripts/train_unet.py --final --bolivia-predictions predictions/bolivia_unet
 ```
 
-The folder is Parquet partitioned by event, one row per valid pixel:
-`chip_id`, `event`, `row`, `col`, the reference `label`, the probability
-`p_water`, `pred_water` (1 where `p_water` is at or above the validation
-threshold) and `perm_water`. `floodmap/predictions.py` builds the same table
-from any model's probability maps. Do not use these rows to retune a model.
+The folder is Parquet partitioned by event, one row per radar-valid pixel of
+the Bolivia chips: `chip_id`, `event`, `row`, `col`, the reference `label`
+(-1 where there is no hand label), the probability `p_water`, `pred_water`
+(1 where `p_water` is at or above the validation threshold) and `perm_water`.
+`floodmap/predictions.py` builds the same table from any model's probability
+maps. Do not use these rows to retune a model.
+
+A model that has had its final scoring should not go through `--final`
+again. To write the Bolivia table from its saved checkpoint, with no training
+and no scoring:
+
+```bash
+python scripts/export_unet_predictions.py --checkpoint results/unet_final/best.pt --out predictions/bolivia_unet
+```
 
 ### Reference results
 
@@ -502,6 +513,7 @@ what the commands above print, to check a setup against. One run each, seed 0.
 │   ├── segmentation.py      # U-Net datasets, scoring, and checkpoint loading
 │   ├── tabular.py           # pixel-table model scoring
 │   ├── predictions.py       # per-pixel prediction tables
+│   ├── triage.py            # ranked triage list with a review flag
 │   └── dashboard_data.py    # dashboard raster loading and rendering
 ├── results/                 # generated model checkpoints and run outputs (git-ignored)
 ├── scripts/                 # data, training, scoring, and EDA entry points

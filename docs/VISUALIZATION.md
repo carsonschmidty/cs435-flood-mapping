@@ -147,24 +147,52 @@ a different name rather than overwriting it. In the recorded setup, a
 hand-only overlay was kept as `predictions/xgboost_hand_only`; generated
 prediction folders are not included in the repository.
 
-## 4. Run the selected S2-index weak U-Net
+## 4. Get the selected S2-index weak U-Net predictions
 
-Use the best U-Net setting from the experiments: all hand crops plus 1,008
-S2-index weak crops per epoch. The model input remains Sentinel-1 VV/VH only;
+The selected U-Net uses all hand crops plus 1,008 S2-index weak crops per
+epoch. Its input is Sentinel-1 VV/VH only;
 Sentinel-2 was used to generate the weak target masks, not as model input.
-Training requires the full hand data, weak `S1Weak` chips, and
-`S2IndexLabelWeak` masks under the dataset root. Training works on CPU, but a
-CUDA GPU is recommended.
-
-The staging command above copies only the 15 Bolivia chips; that output is not
-enough to train the U-Net, which needs the full hand and weak training data.
 The benchmark settings and validation experiments are in
 [UNET_EXPERIMENTS.md](./UNET_EXPERIMENTS.md); final model scores are in
 [RESULTS.md](./RESULTS.md).
 
+This model is already trained and has had its one scoring on test and Bolivia
+(validation IoU 0.672, test 0.682, Bolivia 0.675 at threshold 0.30). Do not
+train it again for the dashboard. A second `train_unet.py --final` run scores
+the held-out chips again and gives slightly different weights on every
+machine, so the dashboard would no longer show the model in `RESULTS.md`.
+
+Its weights and its Bolivia prediction table are in the
+[`weights-unet-s1-final` release](https://github.com/carsonschmidty/cs435-flood-mapping/releases/tag/weights-unet-s1-final).
+Download `cs435-unet-s1-final.zip` from that page, or with the GitHub CLI,
+unpack it, and copy the table into the folder the dashboard reads for its
+`U-Net` option:
+
+```bash
+DASH="$PWD/data/floodmap-dashboard/bolivia"
+RELEASE="$PWD/data/unet-release"
+gh release download weights-unet-s1-final --pattern cs435-unet-s1-final.zip --dir "$RELEASE"
+python -m zipfile -e "$RELEASE/cs435-unet-s1-final.zip" "$RELEASE"
+mkdir -p "$DASH/predictions"
+cp -r "$RELEASE/cs435-unet-s1-final/predictions/unet" "$DASH/predictions/unet_s2index_weak1008"
+```
+
+Mind the folder name. The archive calls the table `predictions/unet`, and its
+own README was written before the dashboard had two U-Net options. The
+dashboard lists `predictions/unet_s2index_weak1008` as `U-Net` and
+`predictions/unet` as `U-Net (hand-only)`. The hand-only table comes from a
+separate hand-only run and is not in the release; that option appears only if
+the folder exists.
+
+The table has 3,525,956 rows, one for every radar-valid pixel of the 15
+chips, with `label=-1` where no reference label exists. Nothing else is
+needed for the `U-Net` overlay.
+
+### Project environment
+
+The dashboard in step 6 and the rebuild below both run in this environment.
 Use a writable Python environment with PyTorch available, then install the
-U-Net runtime dependencies and project package. On a host with CUDA, confirm
-`torch.cuda.is_available()` is true before starting.
+runtime dependencies and the project package:
 
 ```bash
 python -m venv --system-site-packages .venv
@@ -174,68 +202,26 @@ python -m pip install --no-deps -e .
 python -c "import floodmap, torch, rasterio, pyarrow; print('device:', 'cuda' if torch.cuda.is_available() else 'cpu')"
 ```
 
-The trainer uses CUDA when available and otherwise runs on CPU, which may take
-longer. The `pin_memory` warning is expected on CPU and does not indicate a
-training failure.
+### Rebuilding the table from the weights
 
-Ensure the weak S1 chips and S2-index masks are under the selected dataset
-root. `--weak` downloads those needed weak inputs; `--no-s2` skips Sentinel-2
-image features. The downloader skips existing files with matching sizes and
-does not download the separate `S2Weak` imagery directory.
+Only needed if the table has to be made again. This trains nothing. It applies
+the saved weights and their stored threshold to the 15 Bolivia chips, so it
+needs the hand-labeled dataset locally and the environment above. A CPU is
+enough.
 
 ```bash
 DATA_ROOT="$PWD/data/sen1floods11"
-python scripts/download_data.py --root "$DATA_ROOT" --no-s2 --weak
+python scripts/download_data.py --root "$DATA_ROOT" --no-s2      # skip if the hand-labeled data is already there
 export SEN1FLOODS11_ROOT="$DATA_ROOT"
+
+python scripts/export_unet_predictions.py \
+  --checkpoint "$RELEASE/cs435-unet-s1-final/best.pt" \
+  --out "$DASH/predictions/unet_s2index_weak1008"
 ```
 
-If you have already downloaded the full dataset, verify these two directories
-before training:
-
-```text
-data/sen1floods11/v1.1/data/flood_events/WeaklyLabeled/S1Weak
-data/sen1floods11/v1.1/data/flood_events/WeaklyLabeled/S2IndexLabelWeak
-```
-
-Train and export to a new prediction directory. Once this Parquet output is
-available to the dashboard, the S2-index U-Net appears as `U-Net`. A
-hand-only comparison appears as `U-Net (hand-only)` when its prediction
-folder is staged as `predictions/unet`.
-
-```bash
-export SEN1FLOODS11_ROOT="$PWD/data/sen1floods11"
-DASH="$PWD/data/floodmap-dashboard/bolivia"
-mkdir -p "$DASH/predictions"
-UNET_PRED="$DASH/predictions/unet_s2index_weak1008"
-UNET_OUT="results/unet_final_s2index_weak1008_s0"
-if [ -e "$UNET_PRED" ] || [ -e "$UNET_OUT" ]; then
-  echo "Choose new output paths; refusing to overwrite an existing run or prediction table." >&2
-  exit 1
-fi
-
-python scripts/train_unet.py \
-  --inputs s1 \
-  --train-on both \
-  --weak-labels s2index \
-  --repeats 4 \
-  --weak-per-epoch 1008 \
-  --seed 0 \
-  --out "$UNET_OUT" \
-  --final \
-  --bolivia-predictions "$UNET_PRED"
-```
-
-This final run selects its checkpoint and threshold on validation, then scores
-test and Bolivia and writes full radar-valid Bolivia predictions. The
-published seed-0 S2-index run reported validation IoU 0.672, test IoU 0.682,
-and Bolivia IoU 0.675 at threshold 0.30 (see `RESULTS.md`). Do not choose or
-retune the model based on the held-out scores. The prediction Parquet includes
-unlabeled reference pixels with `label=-1`. Both output paths must be new for
-each run. If training on a teammate's machine, copy the complete
-`$UNET_PRED` directory and `$UNET_OUT` results directory back into this
-project workspace without changing their names. The app discovers the S2-index
-overlay from the Parquet directory; `predictions/unet` remains the hand-only
-comparison.
+The output folder must be new. A rebuilt table gives the same Bolivia IoU and
+can differ from the released one in a few dozen pixels out of 3.5 million,
+from floating-point differences between machines.
 
 ## 5. Check the staged data and outputs
 
