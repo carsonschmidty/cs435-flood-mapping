@@ -49,7 +49,7 @@ Updated December 3, 2026 against `main` at `3ca0824`. Branch-only work is identi
 | 5 | **Baselines missing:** NDWI threshold, logistic regression, random forest (Spark MLlib). | Week 13 deliverable in the proposal. | C2–C4 |
 | 6 | **A6 cloud flag and local B3 event shares are verified for the development splits.** Regenerate optical tables and rerun optical model comparisons before reporting masked-feature scores. | The flag is a heuristic based on the training reflectance distribution. | A6, B3 |
 | 7 | **B1/B2 development-set EDA is verified on the CSU Spark cluster.** B3 cloud shares and B4 Otsu label-quality comparisons were measured locally. | The proposal says EDA sets the sampling rates and clip thresholds. | B1–B4 |
-| 8 | **Initial Bolivia chip dashboard implemented.** The per-chip raster viewer exists; geographic overview map, triage ranking, and flagging remain. | These complete the end-user workflow. | F1–F2, G1 |
+| 8 | **Initial Bolivia chip dashboard implemented.** The per-chip raster viewer exists and `scripts/triage.py` writes the ranked, flagged list; the geographic overview map and showing the list in the app remain. | These complete the end-user workflow. | F1–F2, G1 |
 | 9 | **U-Net weak-data comparisons and broader multi-seed model comparisons remain.** The Spark XGBoost weak-share experiment used three seeds, while its initial parameter grid used one seed per configuration. | Small validation differences should not be over-interpreted. | D1–D4, E2 |
 | 10 | **Final radar U-Net scores are reported.** The handbook and any additional selected model results are pending. | Preserve the recorded validation threshold and use the saved output. | E4 |
 
@@ -267,14 +267,14 @@ because one-run differences under about 0.02 IoU are noise.
 
 ### F. Triage
 
-#### F1 Ranked triage list ⬜
+#### F1 Ranked triage list ✅
 - **Needs:** E3
 - **Do:** from `chips_*.csv`, rank chips by `pred_flood_frac`; flag for review the chips whose `mean_entropy` is in the top 10–20%. Write the cut-off down.
-- **Output:** `scripts/triage.py` → `results/<run>/triage.csv`
-- **Done when:** the list exists for validation and, after E4, for test and Bolivia.
+- **Output:** `scripts/triage.py` → `results/<run>/triage_<split>.csv` and `triage.json` (logic in `floodmap/triage.py`). The flagged share is 15%; the cut-offs are in `triage.json` and in [RESULTS.md](RESULTS.md#triage-list).
+- **Done when:** the list exists for validation and, after E4, for test and Bolivia. Done for the final radar U-Net from its saved chip tables; run the same command on the XGBoost run folder for its list.
 
-#### F2 Is the triage any good? 🟡
-- `flood_area_mae_at_best_threshold` already exists. Add: rank correlation between predicted and true flooded area, and "of the 10 most flooded chips, how many are in our top 10".
+#### F2 Is the triage any good? ✅
+- `flood_area_mae_at_best_threshold` already exists. `scripts/triage.py` adds the rank correlation between predicted and true flooded area, "of the 10 most flooded chips, how many are in our top 10", and the area error on flagged against unflagged chips. For the final radar U-Net: rank correlation 0.82 on test and 0.92 on Bolivia, 9 of the 10 most flooded test chips found. See [RESULTS.md](RESULTS.md#triage-list).
 
 #### F3 "Von" triage model ❓ (stretch)
 - Team: define it in one sentence or drop it before the presentation.
@@ -283,7 +283,7 @@ because one-run differences under about 0.02 IoU are noise.
 
 #### G1 Streamlit dashboard 🟡
 - **Needs:** A7, F1
-- **Do:** The initial app in `scripts/visualization/app.py` selects a Bolivia chip and displays its S1 image with selectable Otsu, model, and reference overlays from saved outputs. Remaining work: map chip centres coloured by predicted flooded area and add the triage table with flagged chips. `scripts/visualization/stage_bolivia_data.py` stages the source rasters; see `docs/VISUALIZATION.md`.
+- **Do:** The initial app in `scripts/visualization/app.py` selects a Bolivia chip and displays its S1 image with selectable Otsu, model, and reference overlays from saved outputs. Remaining work: map chip centres coloured by predicted flooded area and show the triage table with flagged chips (`triage_bolivia.csv` from F1). `scripts/visualization/stage_bolivia_data.py` stages the source rasters; see `docs/VISUALIZATION.md`.
 - **Done when:** `streamlit run app.py` works on a laptop with the results folder and the hand-labeled data.
 - **Proposal:** §2 Visualization
 
