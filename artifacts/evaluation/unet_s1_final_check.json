@@ -1,0 +1,42 @@
+{
+  "release": {
+    "tag": "weights-unet-s1-final",
+    "asset": "cs435-unet-s1-final.zip",
+    "asset_sha256": "497adf06a40359c3614fa9c4b7dba0efeff8d48ddd33192bf1132763dd200e58",
+    "training_code_commit": "ea0e130"
+  },
+  "threshold": 0.3,
+  "valid": {
+    "chips": 89,
+    "missing_chips": [],
+    "valid_pixels": 20274154,
+    "chips_with_valid_pixels": 86,
+    "iou": 0.6720898124311797,
+    "precision": 0.8104644949754226,
+    "recall": 0.7974252489460857,
+    "flood_area_mae": 0.0252023152558693,
+    "split_sha256": "04999b82b93e393c32a54ac85b2bf8a18b671f7a6f43a9478b340e8a9b9647fb"
+  },
+  "test": {
+    "chips": 90,
+    "missing_chips": [],
+    "valid_pixels": 20443959,
+    "chips_with_valid_pixels": 88,
+    "iou": 0.6821906574214939,
+    "precision": 0.8117950484854882,
+    "recall": 0.8103544799857495,
+    "flood_area_mae": 0.029421169927761285,
+    "split_sha256": "8b598c9438042f3ed8aed4484268387fae1aa5b660882e1c5b4c1218eba63d67"
+  },
+  "bolivia": {
+    "chips": 15,
+    "missing_chips": [],
+    "valid_pixels": 2824434,
+    "chips_with_valid_pixels": 15,
+    "iou": 0.6745674390367298,
+    "precision": 0.848257586508958,
+    "recall": 0.767139262803136,
+    "flood_area_mae": 0.029770893396383228,
+    "split_sha256": "4775d100fae1f1ca66a842b8af6d2a97b8bfc5847f29d88ff0affff2c1e22768"
+  }
+}
