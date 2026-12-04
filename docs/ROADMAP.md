@@ -5,7 +5,7 @@ Satellite Imagery and Machine Learning") into steps that a person or a coding
 agent can pick up and finish without asking anyone. Every step has the same
 fields, so it can be read top to bottom or searched by ID.
 
-Status as of the audit on 2026-11-30 (commit `e297aae`).
+Updated December 3, 2026 against `main` at `3ca0824`. Branch-only work is identified separately.
 
 **Status key:** ✅ done · 🟡 partly done · ⬜ not started · ❓ needs a team decision
 
@@ -45,13 +45,15 @@ Status as of the audit on 2026-11-30 (commit `e297aae`).
 | 1 | **Spark preprocessing ran on Frankfort per the reproduction guide.** The saved Spark statistics confirm the hand train/validation counts and pass A8 parity. | Keep the ingest evidence separate from the Beijing B1/B2 run. | A5, A8, H1 |
 | 2 | **Hand test, Bolivia, and weak Otsu row counts and water shares remain unverified.** Per-split ingest timing is also missing. | Record counts and timing from the existing outputs and job evidence. | A5 |
 | 3 | **The Frankfort YARN run succeeded**, but executor/resource details and measured wall time still need to be recorded. | Report the actual cluster configuration rather than implying unmeasured scale benefits. | H1 |
-| 4 | **The fixed-budget Spark XGBoost test of Otsu weak labels is complete:** validation IoU declined as the weak-data share increased. U-Net weak-data comparisons and additive-volume experiments remain open. | The proposal calls this "the main question"; other model/training regimes may still behave differently. | D1–D5 |
+| 4 | **Radar U-Net and Spark XGBoost weak-label results are on main.** The U-Net evaluated S2-index and Otsu labels. The fixed-budget XGBoost Otsu experiment declined as weak share increased. | The proposal calls this "the main question"; other model/training regimes may still behave differently. | D1–D5 |
 | 5 | **Baselines missing:** NDWI threshold, logistic regression, random forest (Spark MLlib). | Week 13 deliverable in the proposal. | C2–C4 |
 | 6 | **A6 cloud flag and local B3 event shares are verified for the development splits.** Regenerate optical tables and rerun optical model comparisons before reporting masked-feature scores. | The flag is a heuristic based on the training reflectance distribution. | A6, B3 |
 | 7 | **B1/B2 development-set EDA is verified on the CSU Spark cluster.** B3 cloud shares and B4 Otsu label-quality comparisons were measured locally. | The proposal says EDA sets the sampling rates and clip thresholds. | B1–B4 |
 | 8 | **No triage list or dashboard.** The per-chip table exists; ranking, flagging and the Streamlit app do not. | This is what the end user would see. | F1–F2, G1 |
 | 9 | **U-Net weak-data comparisons and broader multi-seed model comparisons remain.** The Spark XGBoost weak-share experiment used three seeds, while its initial parameter grid used one seed per configuration. | Small validation differences should not be over-interpreted. | D1–D4, E2 |
-| 10 | **Final test and Bolivia scores not run** (correctly held back). | Needed for the report; run once. | E4 |
+| 10 | **Final radar U-Net scores are reported.** The handbook and any additional selected model results are pending. | Preserve the recorded validation threshold and use the saved output. | E4 |
+
+The seed evidence in D4 supersedes the older U-Net status in row 9.
 
 ### Small inconsistencies to fix before presenting
 
@@ -208,6 +210,7 @@ through `floodmap.metrics`, so `scripts/compare_models.py` lists it.
 - **Done when:** a validation row in `compare_models.py`, and a leave-one-event-out result.
 
 #### C4 Random forest on Spark MLlib ⬜
+- **Owner:** Vance, assigned in [issue #10](https://github.com/carsonschmidty/cs435-flood-mapping/issues/10). The branch has no unique implementation commits at the audit revision.
 - Same as C3 with `RandomForestClassifier` (no scaler needed).
 
 #### C5 XGBoost 🟡
@@ -231,14 +234,14 @@ because one-run differences under about 0.02 IoU are noise.
 
 | Step | Command | Status |
 |---|---|---|
-| D1 Hand + weak every epoch | `python scripts/train_unet.py --train-on both --out results/unet_s1_both` | ⬜ |
+| D1 Hand + weak every epoch | `python scripts/train_unet.py --train-on both --out results/unet_s1_both` | ✅ |
 | D2 Weak only, then fine-tune on hand | `train_unet.py --train-on weak --weak-per-epoch 0 --out results/unet_s1_weak` then `train_unet.py --init results/unet_s1_weak/best.pt --lr 3e-4 --epochs 20 --out results/unet_s1_ft` | ⬜ |
-| D3 Weak label source | repeat D1 with `--weak-labels otsu` and `--weak-labels s2index` | ⬜ |
-| D4 Seeds | 3 seeds for the hand-only baseline and the best of D1–D3 | ⬜ |
+| D3 Weak label source | repeat D1 with `--weak-labels otsu` and `--weak-labels s2index` | ✅ |
+| D4 Seeds | 3 seeds for the hand-only baseline and the best of D1–D3 | ✅ |
 | D5 Spark XGBoost weak-data sensitivity | fixed 5M-row budget; weak share 0%, 25%, 50%, 75%, 100%; 3 seeds | ✅ |
 
 - **Needs:** A1 with `--weak`; a Spark/XGBoost environment for D5; a GPU for D1–D4.
-- **Done when:** report validation IoU, precision, recall and event breakdown across seeds. D5 uses a fixed total row budget and class mix to isolate weak-source proportion; Bolivia remains reserved for the selected final model. The Spark XGBoost D5 pooled and per-event results are recorded in `docs/XGBOOST_EXPERIMENTS.md`; U-Net weak-data runs remain pending.
+- **Done when:** report validation IoU, precision, recall and event breakdown across seeds. D5 uses a fixed total row budget and class mix to isolate weak-source proportion; Bolivia remains reserved for the selected final model. The Spark XGBoost D5 pooled and per-event results are recorded in `docs/XGBOOST_EXPERIMENTS.md`; The U-Net D1/D3/D4 results are in [RESULTS.md](RESULTS.md). D2 pretraining followed by fine-tuning has no recorded result.
 - **Proposal:** §2 Candidate models ("This will be the main question")
 
 ### E. Model selection and final scoring
@@ -250,12 +253,16 @@ because one-run differences under about 0.02 IoU are noise.
 - Choose finalists by validation IoU. The Spark XGBoost grid (depth 4/6/8, learning rate 0.05/0.1 at 400 rounds) and the 200/400/800-round comparison are complete. Depth 8, learning rate 0.05, 400 rounds were fixed for the weak-data experiment. Results are in `docs/XGBOOST_EXPERIMENTS.md`.
 - U-Net tuning remains separate: learning rate, `--pos-weight`, and `--base-channels`; use 3 seeds for final comparisons.
 
-#### E3 Choose the final model ⬜ ❓
+#### E3 Choose the final model 🟡
+- **Evidence:** [PR #11](https://github.com/carsonschmidty/cs435-flood-mapping/pull/11) records the chosen radar-only U-Net trained with added S2-index weak supervision. [PR #12](https://github.com/carsonschmidty/cs435-flood-mapping/pull/12) describes a separate hand-only radar U-Net for the dashboard comparison. Keep those model variants distinct and confirm the final XGBoost configuration with Leo.
 - Write down which model, which inputs (radar only or radar + optical), and why, in `docs/DECISIONS.md` or the handbook's decision log. Radar only is the honest choice for a flood product, because clouds hide optical imagery during floods.
 
-#### E4 Score test and Bolivia once ⬜
-- Run the selected model once after E3. For Spark XGBoost, use `scripts/train_xgboost_spark.py --final` with the validation-selected configuration and `--bolivia-predictions` to save per-pixel predictions for the dashboard. Do not re-tune afterwards.
+#### E4 Score test and Bolivia once 🟡
+- **Evidence:** [RESULTS.md](RESULTS.md#final-scores-on-the-test-chips-and-bolivia) reports the selected U-Net at validation threshold 0.30, with test IoU 0.682 and Bolivia IoU 0.675. Use its [saved release](https://github.com/carsonschmidty/cs435-flood-mapping/releases/tag/weights-unet-s1-final) for verification.
+- Run any remaining selected model once after E3. For Spark XGBoost, use `scripts/train_xgboost_spark.py --final` with the validation-selected configuration and `--bolivia-predictions` to save per-pixel predictions for the dashboard. Do not re-tune afterwards.
 - **Done when:** test IoU, Bolivia IoU, per-event table, and flooded-area error are copied into the handbook's results section.
+- **Artifact verification:** [Saved check](../artifacts/evaluation/unet_s1_final_check.json) confirms all 89 validation, 90 test, and 15 Bolivia chips and the reused 0.30 threshold from the release. Flood-area MAE is 0.02942 on test and 0.02977 on Bolivia, averaged over chips with valid pixels. These values come from saved chip tables.
+- **Check saved outputs:** `python -m scripts.check_run_artifacts results/unet_final --final` reads only the split manifests, `metrics.json`, and chip CSVs. It checks split membership, duplicate chips, threshold reuse, and confusion totals, and derives flood-area MAE over chips with valid pixels. An omitted chip is listed for review because Spark may omit entirely invalid chips. This checks the saved evidence without loading a checkpoint or recomputing predictions.
 
 ### F. Triage
 
