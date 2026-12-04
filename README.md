@@ -7,13 +7,17 @@ from it a ranked list of the chips with the most flooding.
 
 This repository holds the project code and reproduction instructions. The
 hand-labeled and Otsu weak-label Spark Parquet tables have been generated in
-HDFS; they are not included here. The remaining baselines and dashboard are
-not here yet.
+HDFS; they are not included here. A local Bolivia dashboard is available at
+`scripts/visualization/app.py`; baseline models and the triage workflow remain
+in progress.
 
 - [docs/ROADMAP.md](docs/ROADMAP.md): the proposal as numbered steps, with what
   is done and what is left.
 - [docs/REPRODUCING_PARQUET.md](docs/REPRODUCING_PARQUET.md): how to stage the
   dataset in HDFS and recreate the hand-labeled and weak-label Parquet tables.
+- [docs/VISUALIZATION.md](docs/VISUALIZATION.md): stage Bolivia's S1 imagery,
+  labels, Otsu baseline and permanent-water masks, generate predictions, and
+  run the dashboard.
 - [docs/PRESENTER_HANDBOOK.md](docs/PRESENTER_HANDBOOK.md): architecture,
   decisions and a Q&A bank for presenting the project without reading the code.
 

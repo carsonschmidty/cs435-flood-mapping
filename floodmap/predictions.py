@@ -26,17 +26,27 @@ from floodmap.data import ChipReader, chip_event, valid_mask
 
 
 def prediction_table(
-    predictions: Iterable[tuple[str, np.ndarray]], reader: ChipReader, threshold: float
+    predictions: Iterable[tuple[str, np.ndarray]],
+    reader: ChipReader,
+    threshold: float,
+    include_unlabeled: bool = False,
 ) -> pd.DataFrame:
     """Build the prediction table for (chip id, water probability map) pairs.
 
-    Pixels without a label or without radar are left out, as in scoring, and
-    the threshold is applied the way floodmap.metrics applies it.
+    By default, pixels without a label or without radar are left out, as in
+    scoring. Set include_unlabeled to retain every radar-valid pixel for
+    visualization; unlabeled reference values remain -1.
     """
     parts = []
     for chip_id, probability in predictions:
+        s1 = reader.s1(chip_id)
         label = reader.label(chip_id)
-        rows, cols = np.nonzero(valid_mask(label, reader.s1(chip_id)))
+        if probability.shape != label.shape or s1.shape[1:] != label.shape:
+            raise ValueError(f"inconsistent prediction or radar shape for {chip_id}")
+        valid = np.isfinite(s1).all(axis=0)
+        if not include_unlabeled:
+            valid &= valid_mask(label, s1)
+        rows, cols = np.nonzero(valid)
         p_water = probability[rows, cols].astype(np.float64)
         part = pd.DataFrame(
             {

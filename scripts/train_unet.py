@@ -17,7 +17,8 @@ model chosen on validation:
     python scripts/train_unet.py --final --bolivia-predictions predictions/bolivia_unet
 
 --bolivia-predictions also writes the Bolivia per-pixel probabilities for the
-dashboard (see floodmap/predictions.py).
+dashboard (see floodmap/predictions.py), including radar-valid pixels without
+hand labels; those reference labels are stored as -1.
 """
 
 from __future__ import annotations
@@ -225,7 +226,10 @@ def main() -> None:
                               "per_event": {e: c.as_dict() for e, c in held_out.per_event(threshold).items()}}
             held_out.chip_table(threshold).to_csv(out / f"chips_{split}.csv", index=False)
             if split == "bolivia" and args.bolivia_predictions:
-                write_prediction_table(prediction_table(predictions, reader, threshold), args.bolivia_predictions)
+                write_prediction_table(
+                    prediction_table(predictions, reader, threshold, include_unlabeled=True),
+                    args.bolivia_predictions,
+                )
                 metrics["bolivia_predictions"] = str(args.bolivia_predictions)
                 print(f"wrote Bolivia per-pixel predictions to {args.bolivia_predictions}")
 
