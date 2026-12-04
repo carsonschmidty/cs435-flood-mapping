@@ -36,6 +36,17 @@ def test_one_row_per_valid_pixel_with_the_agreed_columns(reader):
         np.testing.assert_array_equal(rows["perm_water"], reader.permanent_water(chip_id)[at])
 
 
+def test_include_unlabeled_keeps_every_radar_valid_pixel(reader):
+    table = prediction_table(probability_maps(reader), reader, threshold=0.5, include_unlabeled=True)
+
+    assert len(table) == len(CHIPS) * (reader.size * reader.size - 1)
+    assert (table["label"] == -1).any()
+    for chip_id in CHIPS:
+        rows = table[table["chip_id"] == chip_id]
+        at = (rows["row"].to_numpy(), rows["col"].to_numpy())
+        assert np.isfinite(reader.s1(chip_id)[:, at[0], at[1]]).all()
+
+
 def test_thresholded_column_agrees_with_scoring(reader):
     predictions = probability_maps(reader)
     scores = score_chips(predictions, reader)

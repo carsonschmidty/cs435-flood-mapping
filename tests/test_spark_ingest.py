@@ -72,3 +72,23 @@ def test_optical_ingest_keeps_cloud_rows_and_writes_missing_indices(tmp_path, st
     assert arrow["cloud"].to_pylist() == [True, False]
     assert arrow["ndwi"].to_pylist() == [None, 0.0]
     assert arrow["mndwi"].to_pylist() == [None, 0.0]
+
+
+def test_bolivia_full_ingest_keeps_unlabeled_radar_pixels_only(tmp_path, stats):
+    s1 = np.full((2, 1, 3), -15, dtype=np.float32)
+    s1[0, 0, 2] = np.nan
+    rasters = {
+        "s1": s1,
+        "label": np.array([[[1, -1, 0]]], dtype=np.int16),
+        "jrc": np.zeros((1, 1, 3), dtype=np.int16),
+    }
+    records = []
+    for kind, raster in rasters.items():
+        path = tmp_path / f"{kind}.tif"
+        write_tif(path, raster)
+        records.append({"chip_id": "Bolivia_1", "event": "Bolivia", "kind": kind, "content": path.read_bytes()})
+
+    (rows,) = _read_chip_batches(
+        iter([pd.DataFrame(records)]), stats, optical=False, weak=False, include_unlabeled=True
+    )
+    assert rows["label"].tolist() == [1, -1]

@@ -16,9 +16,10 @@ excluding that event from both hand and weak training rows.
 
 The saved model.json loads with plain xgboost, so the dashboard and
 floodmap.tabular.predict_chips can use it without Spark. With --final, the
-selected model scores test and Bolivia once using the validation threshold;
---bolivia-predictions additionally writes pixel probabilities for the
-Bolivia dashboard.
+selected model scores test and Bolivia once using the validation threshold.
+For a full-coverage Bolivia export, pass --bolivia-full with
+--bolivia-predictions; the former must be ingested with
+spark_ingest.py --splits bolivia --include-unlabeled.
 """
 
 from __future__ import annotations
@@ -64,6 +65,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--final", action="store_true", help="also score test and Bolivia after model selection")
     parser.add_argument("--test", help="Parquet test table (required with --final)")
     parser.add_argument("--bolivia", help="Parquet Bolivia table (required with --final)")
+    parser.add_argument(
+        "--bolivia-full",
+        help="full radar-valid Bolivia table for prediction export (requires --bolivia-predictions)",
+    )
     parser.add_argument("--bolivia-predictions", help="write Bolivia per-pixel probabilities to this Spark output path")
     args = parser.parse_args()
     if not args.leave_one_event_out and not args.valid:
@@ -88,6 +93,10 @@ def parse_args() -> argparse.Namespace:
         parser.error("--final requires both --test and --bolivia")
     if args.bolivia_predictions and not args.final:
         parser.error("--bolivia-predictions requires --final")
+    if args.bolivia_predictions and not args.bolivia_full:
+        parser.error("--bolivia-predictions requires --bolivia-full for full-chip inference")
+    if args.bolivia_full and not args.bolivia_predictions:
+        parser.error("--bolivia-full requires --bolivia-predictions")
     if args.leave_one_event_out and args.final:
         parser.error("--final cannot be combined with --leave-one-event-out")
     return args
@@ -95,6 +104,10 @@ def parse_args() -> argparse.Namespace:
 
 def read_pixels(spark: SparkSession, path: str) -> DataFrame:
     return spark.read.parquet(path).where(F.col(LABEL_COLUMN) != -1)
+
+
+def read_all_pixels(spark: SparkSession, path: str) -> DataFrame:
+    return spark.read.parquet(path)
 
 
 def read_training_pixels(spark: SparkSession, path: str, optical: bool, source: str) -> DataFrame:
@@ -356,7 +369,8 @@ def main() -> None:
                           f"precision {final_scores.pooled(threshold).precision:.4f} "
                           f"recall {final_scores.pooled(threshold).recall:.4f}")
                     if split == "bolivia" and args.bolivia_predictions:
-                        write_probability_table(model, evaluation, args.bolivia_predictions, threshold)
+                        full_bolivia = read_all_pixels(spark, args.bolivia_full)
+                        write_probability_table(model, full_bolivia, args.bolivia_predictions, threshold)
                         metrics["bolivia_predictions"] = args.bolivia_predictions
                         print(f"wrote Bolivia per-pixel predictions to {args.bolivia_predictions}")
 

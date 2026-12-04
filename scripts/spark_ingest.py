@@ -6,6 +6,8 @@
 
 Hand outputs are train, valid, test and bolivia. Use --splits weak to build a
 separate weakly labeled table, choosing its label raster with --weak-labels.
+For full-chip Bolivia inference, use --splits bolivia --include-unlabeled;
+this retains radar-valid pixels whose hand label is -1.
 Outputs are partitioned by event. HDFS reads are distributed with Spark's
 binaryFile source; Rasterio decodes each chip on an executor.
 """
@@ -151,6 +153,7 @@ def _read_chip_batches(
     stats,
     optical: bool,
     weak: bool,
+    include_unlabeled: bool = False,
 ) -> Iterator:
     import numpy as np
     import pandas as pd
@@ -184,7 +187,8 @@ def _read_chip_batches(
         if s2 is not None and (s2.shape[0] != 13 or s2.shape[1:] != label.shape):
             raise ValueError(f"inconsistent Sentinel-2 raster shape for {chip_id}")
 
-        valid = valid_mask(label, s1)
+        radar_valid = np.isfinite(s1).all(axis=0)
+        valid = radar_valid if include_unlabeled else valid_mask(label, s1)
         rows, cols = np.nonzero(valid)
         if not rows.size:
             return None
@@ -305,6 +309,11 @@ def _parse_args() -> argparse.Namespace:
         default="otsu",
         help="automatic labels to use when --splits includes weak (default: otsu)",
     )
+    parser.add_argument(
+        "--include-unlabeled",
+        action="store_true",
+        help="keep every radar-valid Bolivia pixel, including label=-1 (Bolivia split only)",
+    )
     parser.add_argument("--partitions", type=int, help="number of chip-processing partitions (default: Spark parallelism)")
     parser.add_argument("--overwrite", action="store_true", help="replace existing split output directories")
     return parser.parse_args()
@@ -328,6 +337,8 @@ def main() -> None:
 
     if "weak" in args.splits and args.optical:
         raise ValueError("--optical is not supported for weak chips")
+    if args.include_unlabeled and args.splits != ["bolivia"]:
+        raise ValueError("--include-unlabeled is only supported with --splits bolivia")
 
     spark = SparkSession.builder.appName("floodmap-pixel-ingest").getOrCreate()
     spark.conf.set("spark.sql.execution.arrow.maxRecordsPerBatch", "4")
@@ -372,7 +383,13 @@ def main() -> None:
                 .sortWithinPartitions("chip_id", "kind")
             )
             pixel_rows = ordered.mapInPandas(
-                partial(_read_chip_batches, stats=stats, optical=args.optical, weak=weak),
+                partial(
+                    _read_chip_batches,
+                    stats=stats,
+                    optical=args.optical,
+                    weak=weak,
+                    include_unlabeled=args.include_unlabeled,
+                ),
                 schema=_output_schema(args.optical, weak),
             )
             output_name = f"weak_{weak_labels}" if weak else split
