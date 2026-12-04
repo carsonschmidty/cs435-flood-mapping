@@ -207,7 +207,217 @@ weak data on top of the full hand-labeled sample. The current result therefore
 answers the fixed-budget question, not whether a larger total dataset with
 additional weak rows could help.
 
-Test and Bolivia were not used for this tuning or sensitivity analysis. They
-remain reserved for one evaluation after selecting the final model. The
-experiment outputs (`metrics.json`, model files, and `chips_valid.csv`) are
-stored in the corresponding `results/` run folders on the Frankfort driver.
+## 3. S2-index weak-label follow-up
+
+The U-Net experiments also trained against the `S2IndexLabelWeak` masks. Run
+the analogous XGBoost study with **S1-only features** and those S2-derived
+labels as the weak training targets. This does not pass Sentinel-2 imagery or
+NDWI/MNDWI features to XGBoost. The target mask's S2 origin may still carry
+label noise, including any effects of cloud in the source imagery.
+
+### Download and stage the S2-index labels
+
+The weak S1 imagery, Otsu masks, and S2-index masks are separate GeoTIFF
+directories under `WeaklyLabeled`, paired by chip ID. The S2-index masks are
+labels derived from S2; they are not bands inside the S1 image. The separate
+weak S2 imagery directory (`S2Weak`) is not needed for this experiment.
+
+Check HDFS first:
+
+```bash
+RAW="hdfs:///user/$USER/data/sen1floods11/v1.1/data/flood_events/WeaklyLabeled"
+hadoop fs -count "$RAW/S1Weak" "$RAW/S2IndexLabelWeak"
+```
+
+The current HDFS check found 4,384 files in each directory; therefore no
+additional download or HDFS upload is needed for this setup. If either
+directory is missing in another environment, download the dataset's weak S1
+chips and labels locally with `--weak` (this does not download the separate
+S2Weak imagery):
+
+```bash
+DATA_ROOT="$PWD/data/sen1floods11"
+python scripts/download_data.py --root "$DATA_ROOT" --no-s2 --weak
+```
+
+If only `S2IndexLabelWeak` is missing while `S1Weak` is present, upload only
+that label directory after confirming it does not already exist:
+
+```bash
+RAW="hdfs:///user/$USER/data/sen1floods11/v1.1/data/flood_events/WeaklyLabeled"
+if hadoop fs -test -e "$RAW/S2IndexLabelWeak"; then
+  echo "S2IndexLabelWeak already exists; do not upload over it"
+else
+  hadoop fs -put \
+    "$DATA_ROOT/v1.1/data/flood_events/WeaklyLabeled/S2IndexLabelWeak" \
+    "$RAW/"
+  hadoop fs -count "$RAW/S2IndexLabelWeak"
+fi
+```
+
+If `S1Weak` is absent, stage it too before running `spark_ingest.py`; the
+S2-index labels need matching S1 chips.
+
+### Build the weak S2-index table
+
+This table uses weak S1 imagery and its S2-index label raster. It excludes
+Bolivia and writes a separate `weak_s2index` directory:
+
+```bash
+PIXELS="hdfs:///user/$USER/data/floodmap/pixels"
+
+spark-submit "${SPARK_ARGS[@]}" scripts/spark_ingest.py \
+  --input-root "hdfs:///user/$USER/data/sen1floods11" \
+  --out "$PIXELS" \
+  --splits weak \
+  --weak-labels s2index
+```
+
+In the XGBoost commands below, confirm that
+`$PIXELS/weak_s2index/_SUCCESS` exists before training, then set:
+
+```bash
+WEAK_S2="$PIXELS/weak_s2index"
+ROUNDS=400
+```
+
+The ingest writer refuses to overwrite an existing output by default. If
+`weak_s2index` already exists, verify that it is complete and uses the
+S2-index labels before reusing it.
+
+### Replace hand rows with S2-index weak rows
+
+This mirrors the U-Net replacement comparison: hold the total sample at 5M
+rows and the target class balance at 50/50, varying the weak share. Keep
+depth 8, learning rate 0.05, and 400 rounds fixed, as in the Otsu sensitivity
+study. The existing hand-only three-seed runs are the 0% reference.
+
+```bash
+set -e
+HAND="hdfs:///user/$USER/data/floodmap/pixels/hand"
+WEAK_S2="hdfs:///user/$USER/data/floodmap/pixels/weak_s2index"
+ROUNDS=400
+
+for INPUT in "$HAND/train" "$HAND/valid" "$WEAK_S2"; do
+  hadoop fs -test -e "$INPUT" || { echo "Missing required input: $INPUT" >&2; exit 1; }
+done
+
+for SPEC in 25:0.25 50:0.5 75:0.75 100:1.0; do
+  TAG="${SPEC%%:*}"
+  SHARE="${SPEC#*:}"
+  for SEED in 0 1 2; do
+    spark-submit "${SPARK_ARGS[@]}" scripts/train_xgboost_spark.py \
+      --train "$HAND/train" --weak-train "$WEAK_S2" --valid "$HAND/valid" \
+      --train-rows 5000000 --water-share 0.5 --weak-share "$SHARE" \
+      --max-depth 8 --learning-rate 0.05 --rounds "$ROUNDS" \
+      --seed "$SEED" \
+      --out "results/xgb_s2index_replace${TAG}_d8_lr0.05_r${ROUNDS}_s${SEED}"
+  done
+done
+```
+
+### Add weak rows while keeping the hand sample fixed
+
+The U-Net also tested adding weak crops on top of all hand crops. The XGBoost
+analogue below keeps a 5M hand-row sample and adds either 5M or 15M
+S2-index weak rows, each sampled to a 50/50 water/non-water mix. This is a
+10M- or 20M-row fit, respectively, so it intentionally does not hold total
+training size fixed.
+
+```bash
+for SPEC in 100:10000000:0.5 300:20000000:0.75; do
+  TAG="${SPEC%%:*}"
+  REST="${SPEC#*:}"
+  TOTAL="${REST%%:*}"
+  SHARE="${REST#*:}"
+  for SEED in 0 1 2; do
+    spark-submit "${SPARK_ARGS[@]}" scripts/train_xgboost_spark.py \
+      --train "$HAND/train" --weak-train "$WEAK_S2" --valid "$HAND/valid" \
+      --train-rows "$TOTAL" --water-share 0.5 --weak-share "$SHARE" \
+      --max-depth 8 --learning-rate 0.05 --rounds "$ROUNDS" \
+      --seed "$SEED" \
+      --out "results/xgb_s2index_add${TAG}_d8_lr0.05_r${ROUNDS}_s${SEED}"
+  done
+done
+```
+
+For the additive runs, the 10M configuration uses `--weak-share 0.5`, and the
+20M configuration uses `--weak-share 0.75`. Both therefore allocate 5M rows
+to hand data; weak data contributes 5M and 15M rows, respectively. Compare
+the 10M result with the 5M hand-only reference to estimate the effect of
+adding an equal volume of weak examples. The 20M setting checks whether
+tripling that weak volume adds further value.
+
+Treat the replacement and additive runs as validation experiments. Do not pass
+`--final` or score test or Bolivia while comparing configurations. The
+selected model's final evaluation was run once after configuration selection;
+see [RESULTS.md](./RESULTS.md). Sensitivity outputs (`metrics.json`, model
+files, and `chips_valid.csv`) are stored in the corresponding `results/` run
+folders on the Frankfort driver.
+
+### S2-index validation results
+
+All runs use S1-only features, depth 8, learning rate 0.05, 400 rounds, and
+three seeds (0, 1, 2). The tables report validation metrics; each run's IoU,
+precision, and recall use that run's validation-selected threshold. Threshold
+selection and scoring use the same split, so these validation scores may be
+optimistic. `IoU at 0.5` uses a fixed threshold. The hand-only rows are the
+same three-seed baseline in both tables.
+
+#### Replacing hand rows
+
+Each configuration requests 5M total training rows, with the indicated share
+from S2-index weak labels and the rest from hand labels.
+
+| Setting | Runs | IoU, mean | SD | Lowest to highest | Precision | Recall | IoU at 0.5 | Selected thresholds (seeds 0, 1, 2) |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| Hand only | 3 | 0.606481 | 0.000134 | 0.606339 to 0.606606 | 0.789711 | 0.723291 | 0.487434 | 0.80, 0.80, 0.80 |
+| 25% S2-index | 3 | 0.606776 | 0.000043 | 0.606746 to 0.606826 | 0.802065 | 0.713638 | 0.503600 | 0.80, 0.80, 0.80 |
+| 50% S2-index | 3 | 0.605195 | 0.000234 | 0.605025 to 0.605461 | 0.814291 | 0.702100 | 0.517486 | 0.80, 0.80, 0.80 |
+| 75% S2-index | 3 | 0.603301 | 0.000065 | 0.603249 to 0.603374 | 0.787694 | 0.720452 | 0.529756 | 0.75, 0.75, 0.75 |
+| 100% S2-index | 3 | 0.597882 | 0.000366 | 0.597567 to 0.598283 | 0.799558 | 0.703295 | 0.541283 | 0.75, 0.75, 0.75 |
+
+#### Adding weak rows to the full hand sample
+
+The hand sample remains 5M rows. The added weak rows bring the requested total
+to 10M or 20M.
+
+| Setting | Runs | IoU, mean | SD | Lowest to highest | Precision | Recall | IoU at 0.5 | Selected thresholds (seeds 0, 1, 2) |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| Hand only | 3 | 0.606481 | 0.000134 | 0.606339 to 0.606606 | 0.789711 | 0.723291 | 0.487434 | 0.80, 0.80, 0.80 |
+| Hand + 5M S2-index weak rows (10M total) | 3 | 0.605544 | 0.000226 | 0.605292 to 0.605726 | 0.814703 | 0.702263 | 0.517642 | 0.80, 0.80, 0.80 |
+| Hand + 15M S2-index weak rows (20M total) | 3 | 0.603921 | 0.000303 | 0.603671 to 0.604258 | 0.787677 | 0.721351 | 0.530063 | 0.75, 0.75, 0.75 |
+
+#### By validation event
+
+Mean event IoU across seeds, with each run evaluated at its own
+validation-selected threshold:
+
+| Event | Hand only | 25% replace | 50% replace | 75% replace | 100% replace | Hand + 5M weak | Hand + 15M weak |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Ghana | 0.428 | 0.425 | 0.419 | 0.463 | 0.458 | 0.419 | 0.464 |
+| India | 0.659 | 0.658 | 0.657 | 0.660 | 0.657 | 0.657 | 0.660 |
+| Mekong | 0.855 | 0.858 | 0.860 | 0.862 | 0.862 | 0.860 | 0.862 |
+| Nigeria | 0.728 | 0.724 | 0.718 | 0.733 | 0.726 | 0.718 | 0.733 |
+| Pakistan | 0.432 | 0.441 | 0.449 | 0.429 | 0.442 | 0.449 | 0.429 |
+| Paraguay | 0.549 | 0.539 | 0.524 | 0.527 | 0.496 | 0.525 | 0.529 |
+| Somalia | 0.138 | 0.140 | 0.141 | 0.136 | 0.137 | 0.141 | 0.136 |
+| Spain | 0.730 | 0.734 | 0.738 | 0.728 | 0.730 | 0.738 | 0.728 |
+| Sri-Lanka | 0.672 | 0.676 | 0.675 | 0.669 | 0.641 | 0.676 | 0.669 |
+| USA | 0.577 | 0.588 | 0.599 | 0.563 | 0.574 | 0.599 | 0.563 |
+
+At the validation-selected threshold, 25% S2-index replacement is essentially
+unchanged from hand-only (0.606776 vs. 0.606481). Higher replacement shares
+trend lower, reaching 0.597882 with weak labels only. The additive runs also
+do not improve on hand-only validation IoU (0.605544 and 0.603921). IoU at the
+fixed 0.5 threshold rises with weak share, while the 75% and 100% replacement
+runs and the 15M-additive runs select 0.75 rather than 0.80. Compare the
+validation-selected scores when judging each run's best validation operating
+point.
+
+These are validation comparisons, not held-out test results. Test and Bolivia
+were not scored during the sensitivity runs. The 25% S2-index replacement had
+the highest mean validation IoU (0.606776 versus 0.606481 for hand-only), but
+the margin was small. The selected seed-0 model was subsequently refit and
+evaluated once on test and Bolivia; see [RESULTS.md](./RESULTS.md) for those
+scores and the saved run artifacts.
