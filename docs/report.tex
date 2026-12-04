@@ -35,7 +35,7 @@
 \maketitle
 
 \begin{abstract}
-Rapid post-flood situational awareness requires identifying inundated areas across wide geographic regions as soon as satellite imagery arrives. In this project, we build an end-to-end distributed flood mapping pipeline on the Sen1Floods11 dataset using Apache Spark, HDFS, Parquet, XGBoost, Spark MLlib, and a PyTorch U-Net. We convert 512$\times$512 Sentinel-1 synthetic aperture radar (SAR) chips into event-partitioned Parquet pixel tables with local texture features, train and compare pixel-level and spatial segmentation models under a unified evaluation protocol, and hold out an entire flood event (Bolivia) to test generalization to unseen geography. On the 89-chip validation split (20.3 million valid pixels), our radar-only U-Net reaches 0.655 water IoU and XGBoost (both single-machine and distributed Spark) reaches 0.606 IoU, outperforming the dataset's Otsu threshold reference (0.507 IoU).
+Rapid post-flood situational awareness requires identifying inundated areas across wide geographic regions as soon as satellite imagery arrives. In this project, we build an end-to-end distributed flood mapping pipeline on the Sen1Floods11 dataset using Apache Spark, HDFS, Parquet, XGBoost, Spark MLlib, and a PyTorch U-Net. We convert 512$\times$512 Sentinel-1 synthetic aperture radar (SAR) chips into event-partitioned Parquet pixel tables with local texture features, train and compare pixel-level and spatial segmentation models under a unified evaluation protocol, and hold out an entire flood event (Bolivia) to test generalization to unseen geography. On the 89-chip validation split (20.3 million valid pixels), our radar-only U-Net reaches 0.655 water IoU and XGBoost (both single-machine and distributed Spark) reaches 0.606 IoU, outperforming the dataset's Otsu threshold reference (0.507 IoU). Adding weakly labeled chips whose labels were derived from Sentinel-2 lifts the radar-only U-Net to 0.668 mean validation IoU over six seeds, while weak labels derived from an Otsu radar threshold lower it. Scored once on held-out data, the final radar-only U-Net reaches 0.682 IoU on the 90 test chips and 0.675 on the unseen Bolivia event, against 0.638 and 0.593 for Spark XGBoost and 0.555 for the Otsu reference on the test chips.
 \end{abstract}
 
 % ==============================================================================
@@ -101,8 +101,8 @@ We use \textbf{Sen1Floods11 v1.1} (\url{https://github.com/cloudtostreet/Sen1Flo
 \midrule
 \texttt{train} & 252 & 57,279,257 & Model training and normalization statistics \\
 \texttt{valid} & 89 & 20,274,154 & Model comparison and threshold selection \\
-\texttt{test} & 90 & --- & Final held-out evaluation (scored once) \\
-\texttt{bolivia} & 15 & --- & Unseen-event generalization test (scored once) \\
+\texttt{test} & 90 & 20,443,959 & Final held-out evaluation (scored once) \\
+\texttt{bolivia} & 15 & 2,824,434 & Unseen-event generalization test (scored once) \\
 \texttt{weak} (non-Bolivia) & 4,160 (of 4,384) & --- & Weak-label training experiments (Otsu / S2-index) \\
 \bottomrule
 \end{tabular}
@@ -123,7 +123,8 @@ The exported Parquet pixel table contains \texttt{chip\_id}, \texttt{event}, \te
     \item \textbf{Frameworks and APIs:} Apache Spark 4.1.1 (PySpark SQL, \texttt{mapInPandas}, Spark MLlib), HDFS, Apache Parquet / PyArrow, \texttt{xgboost.spark}, PyTorch, Rasterio, NumPy, SciPy, and pandas.
     \item \textbf{CSU Frankfort YARN Cluster:} Used for distributed Spark ingest (\texttt{spark\_ingest.py}) with Spark 4.1.1, Java 17, 4 executors, 4 cores per executor, 4\,GB executor memory, and 1\,GB memory overhead.
     \item \textbf{CSU Beijing Standalone Cluster:} Used for distributed Spark EDA (\texttt{eda\_spark.py}) with Spark 4.1.1, 4 executors across 3 hosts (1 core and 1\,GiB heap per executor, 16 partitions), completing full train/valid EDA over 682 GeoTIFFs in 17.1\,s.
-    % TODO: Add GPU hardware details used for U-Net training (e.g., 16 GB GPU model) and final Spark MLlib / LOEO cluster run timings.
+    \item \textbf{GPU Workstation:} Used for all U-Net training and scoring: one NVIDIA GeForce RTX 5070 Ti (16\,GB) with PyTorch 2.15 and mixed-precision training. A 40-epoch run takes 2.5 to 7 minutes depending on how many weak chips are added per epoch; the final model trained in 217\,s.
+    % TODO: Add final Spark MLlib / LOEO cluster run timings.
 \end{itemize}
 
 % ==============================================================================
@@ -153,20 +154,74 @@ Table~\ref{tab:results} summarizes the verified validation-set results (89 chips
 \midrule
 U-Net & S1 + S2 & 0.854 & 0.929 & 0.914 & 0.40 & 0.853 \\
 XGBoost (local) & S1 + NDWI, MNDWI & 0.829 & 0.898 & 0.916 & 0.85 & 0.747 \\
+U-Net (hand + S2-index weak) & S1 only & 0.672 & 0.811 & 0.797 & 0.30 & 0.668 \\
 U-Net & S1 only & 0.655 & 0.791 & 0.792 & 0.55 & 0.655 \\
 XGBoost (local) & S1 only & 0.606 & 0.790 & 0.722 & 0.80 & 0.487 \\
 XGBoost (Spark) & S1 only & 0.606 & 0.788 & 0.724 & 0.80 & 0.486 \\
 Otsu reference & S1 only & 0.507 & 0.634 & 0.716 & n/a & 0.507 \\
 \midrule
-% TODO: Fill in remaining candidate, weak-label, and final test/Bolivia rows once run:
+% TODO: Fill in the Spark MLlib rows once run:
 Spark MLlib Random Forest & S1 only & \textit{TBD} & \textit{TBD} & \textit{TBD} & \textit{TBD} & \textit{TBD} \\
 Spark MLlib Logistic Reg. & S1 only & \textit{TBD} & \textit{TBD} & \textit{TBD} & \textit{TBD} & \textit{TBD} \\
-U-Net (hand + weak, 3 seeds) & S1 only & \textit{TBD} & \textit{TBD} & \textit{TBD} & \textit{TBD} & \textit{TBD} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-% TODO: Add a subsection/table for Leave-One-Event-Out CV (step E1) and Final Test + Bolivia results (step E4) once executed.
+\subsection{Weak-Label Experiments}
+Each weakly labeled chip ships with two automatic label rasters: \texttt{S1OtsuLabelWeak}, an Otsu threshold on the radar image, and \texttt{S2IndexLabelWeak}, thresholds on Sentinel-2 water indices. In every run below the model input is Sentinel-1 only; the two rasters only change which labels a weak chip is trained against. Table~\ref{tab:weak} reports validation IoU as the mean over seeds, each run at its validation-selected threshold. In the replacement runs the training budget is fixed (1,008 crops per epoch for the U-Net, 5 million sampled rows for XGBoost) and weak examples take the place of hand-labeled ones. In the additive runs they are added on top of all the hand-labeled data.
+
+\begin{table}[ht]
+\centering
+\caption{Validation IoU with weakly labeled training data, Sentinel-1 input only. Means over three seeds, except the U-Net hand-only and equal-volume additive rows, which use six.}
+\label{tab:weak}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & \multicolumn{2}{c}{\textbf{U-Net}} & \multicolumn{2}{c}{\textbf{Spark XGBoost}} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5}
+\textbf{Training labels} & \textbf{Otsu weak} & \textbf{S2-index weak} & \textbf{Otsu weak} & \textbf{S2-index weak} \\
+\midrule
+Hand only (0\% weak) & \multicolumn{2}{c}{0.652} & \multicolumn{2}{c}{0.606} \\
+25\% weak, replacing hand & 0.636 & 0.646 & 0.599 & 0.607 \\
+50\% weak, replacing hand & 0.604 & 0.645 & 0.576 & 0.605 \\
+75\% weak, replacing hand & 0.572 & 0.649 & 0.555 & 0.603 \\
+100\% weak, replacing hand & 0.562 & 0.644 & 0.539 & 0.598 \\
+\midrule
+Hand + equal volume of weak & --- & 0.668 & --- & 0.606 \\
+Hand + 3$\times$ volume of weak & --- & 0.669 & --- & 0.604 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Three results follow. First, Otsu weak labels lower validation IoU for both models at every step, from 0.652 to 0.562 for the U-Net and from 0.606 to 0.539 for XGBoost. An Otsu label is itself a threshold on the radar image, so it teaches a model to reproduce that threshold; scored against hand labels, the Otsu labels reach only 0.507 IoU. Second, S2-index weak labels can stand in for hand labels at almost no cost: every replacement share stays within 0.008 of the hand-only U-Net and within 0.009 of hand-only XGBoost. Third, added on top of all the hand-labeled crops, S2-index weak chips raise the U-Net from 0.652 to 0.668 (standard deviations 0.005 and 0.007 over six seeds each, with every weak run above every hand-only run), and tripling the weak volume adds nothing further. XGBoost shows no such gain. Its seed-to-seed standard deviation is below 0.001, so a per-pixel model with 5 million sampled rows is already saturated, whereas the U-Net has only 252 hand-labeled scenes to learn spatial context from. By event, the U-Net's gain is concentrated in Ghana, where validation IoU rises from 0.610 to 0.730.
+
+\subsection{Final Held-Out Results}
+Each selected model was trained once more and scored a single time on the 90 test chips (20,443,959 valid pixels, 12.3\% water) and the 15 Bolivia chips (2,824,434 valid pixels, 16.0\% water), at the threshold chosen on validation (0.30 for the U-Net, 0.80 for XGBoost). No model was changed afterwards. Table~\ref{tab:final} gives the results.
+
+\begin{table}[ht]
+\centering
+\small
+\caption{Held-out results, Sentinel-1 input only. Area error is the mean absolute error in flooded share per chip, in percentage points, excluding permanent water. A dash marks a value that was not recorded.}
+\label{tab:final}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+ & \multicolumn{4}{c}{\textbf{Test (90 chips)}} & \multicolumn{3}{c}{\textbf{Bolivia (15 chips)}} \\
+\cmidrule(lr){2-5} \cmidrule(lr){6-8}
+\textbf{Model} & \textbf{IoU} & \textbf{Prec.} & \textbf{Rec.} & \textbf{Area err.} & \textbf{IoU} & \textbf{Prec.} & \textbf{Rec.} \\
+\midrule
+Otsu reference & 0.555 & 0.682 & 0.748 & 6.19 & --- & --- & --- \\
+XGBoost, hand only & 0.636 & 0.803 & 0.753 & 3.70 & 0.593 & --- & --- \\
+XGBoost, 25\% S2-index weak & 0.638 & 0.811 & 0.749 & 3.68 & 0.593 & 0.888 & 0.641 \\
+U-Net, hand + S2-index weak & \textbf{0.682} & 0.812 & 0.810 & \textbf{2.94} & \textbf{0.675} & 0.848 & 0.767 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The U-Net's test IoU is no lower than its validation IoU (0.682 against 0.672), so choosing the epoch and threshold on validation did not flatter it. Bolivia, a flood that no model saw in any form, scores about the same as the seen events for the U-Net (0.675) but lower for XGBoost (0.593), whose recall falls to 0.641. Against the Otsu reference the U-Net gains 0.128 test IoU and roughly halves the flooded-area error (2.94 against 6.19 percentage points). The two XGBoost variants differ by 0.002 on test, which is within noise. Test IoU varies widely by event, from 0.887 (Nigeria) to 0.281 (Pakistan) for the U-Net and from 0.871 (Sri Lanka) to 0.158 (Pakistan) for XGBoost; each event has only a few chips per split, so single-event figures should be read with care.
+
+\subsection{Triage List Quality}
+The triage list (\texttt{scripts/triage.py}) ranks chips by predicted flooded share, excluding JRC permanent water, and flags for review the 15\% of chips with the highest mean prediction entropy. The 15\% was fixed before any held-out chip was ranked. For the final U-Net, the Spearman rank correlation between predicted and true flooded share is 0.83 on validation, 0.82 on test, and 0.92 on Bolivia, and 9 of the 10 truly most flooded test chips are among the first 10 of the list. The review flag is informative: the mean flooded-area error on flagged chips is 11.2 percentage points on test against 1.5 on the rest (7.0 against 1.7 on validation, and 6.2 against 2.5 on Bolivia).
+
+% TODO: Add a subsection/table for Leave-One-Event-Out CV (step E1) once executed.
 
 % ==============================================================================
 \section{Discussion and Analysis}
@@ -175,12 +230,12 @@ U-Net (hand + weak, 3 seeds) & S1 only & \textit{TBD} & \textit{TBD} & \textit{T
 \subsection{Interpretation of Results}
 Our experiments demonstrate three clear findings on the development splits:
 \begin{enumerate}
-    \item \textbf{Spatial context matters for radar flood mapping:} On Sentinel-1 alone, U-Net (0.655 IoU) outperforms XGBoost (0.606 IoU) by $+0.049$ IoU, and both substantially beat the Otsu baseline (0.507 IoU). Even with 3$\times$3 and 7$\times$7 texture statistics, per-pixel trees cannot match a multi-scale convolutional receptive field.
+    \item \textbf{Spatial context matters for radar flood mapping:} On Sentinel-1 alone, U-Net (0.655 IoU) outperforms XGBoost (0.606 IoU) by $+0.049$ IoU, and both substantially beat the Otsu baseline (0.507 IoU). Even with 3$\times$3 and 7$\times$7 texture statistics, per-pixel trees cannot match a multi-scale convolutional receptive field. The gap holds on held-out data: 0.682 against 0.638 IoU on the test chips, and 0.675 against 0.593 on the unseen Bolivia event.
     \item \textbf{Class-balanced sampling requires threshold tuning:} Training XGBoost on a 50/50 water/land sample (vs.\ 9.5\% true water) inflates predicted probabilities; leaving the decision threshold at 0.5 drops Spark XGBoost to 0.486 IoU (below Otsu), whereas selecting $t = 0.80$ on validation recovers $+0.120$ IoU (0.606).
     \item \textbf{Single-machine and distributed implementations agree:} Local XGBoost and Spark XGBoost match within 0.001 IoU (0.606 vs.\ 0.606), validating both the distributed Parquet pipeline and the Spark aggregation scorer.
 \end{enumerate}
 
-Adding Sentinel-2 optical indices raises validation IoU by roughly $+0.20$ for both models (0.854 U-Net, 0.829 XGBoost). However, these optical numbers must be interpreted cautiously: Sen1Floods11 hand labels were originally annotated with optical imagery visible, the reported runs predate our B3 cloud flag (which flags 1.51\% of train pixels and up to 6.40\% in Paraguay), and optical bands are frequently unavailable under storm clouds. Whether the 4,384 weakly labeled chips improve radar-only U-Net performance remains to be concluded once the 3-seed weak-label runs (D1--D4) and final held-out Bolivia/test evaluations (E4) are completed.
+Adding Sentinel-2 optical indices raises validation IoU by roughly $+0.20$ for both models (0.854 U-Net, 0.829 XGBoost). However, these optical numbers must be interpreted cautiously: Sen1Floods11 hand labels were originally annotated with optical imagery visible, the reported runs predate our B3 cloud flag (which flags 1.51\% of train pixels and up to 6.40\% in Paraguay), and optical bands are frequently unavailable under storm clouds. On the project's main question, the weakly labeled chips help the radar-only U-Net only when their labels come from the Sentinel-2 indices: added to all the hand-labeled crops they raise mean validation IoU from 0.652 to 0.668, while Otsu-derived weak labels lower it at every share, and XGBoost gains from neither source. Weak data is worth as much as the independent information in its labels: an Otsu label is a function of the same radar image the model already sees, whereas an S2-index label carries what the optical sensor saw. The resulting model still needs only Sentinel-1 at prediction time.
 
 \subsection{Technical Challenges}
 Key engineering and modeling challenges encountered include:
@@ -208,7 +263,7 @@ Table~\ref{tab:contributions} summarizes the division of responsibilities across
 \midrule
 Carter & Problem formulation, dataset acquisition and split/holdout rules (A1--A2), event metadata and chip locations (A7), Spark ingest and cloud flag (A5--A6), and Spark EDA verification on the CSU cluster (B1--B2). \\
 Vance & Big Data architecture and pipeline integration, Spark preprocessing and HDFS/Parquet reproduction (A5, H1), Spark MLlib Random Forest implementation (C4), and cluster resource/timing documentation. \\
-Carson & Candidate modeling (XGBoost local/Spark, U-Net, C5--C6), baseline scripts (C2--C3), weak-label experiments (D1--D4), and model comparison/selection. \\
+Carson & Shared modeling core (chip reading, valid-pixel rule, features, and unified scoring in \texttt{floodmap}), XGBoost and U-Net implementations (C5--C6), U-Net weak-label experiments (D1, D3--D4), final U-Net test and Bolivia scoring with released weights (E4), per-pixel prediction tables for the dashboard, and the triage list (F1--F2). \\
 Leo & Evaluation metrics and unified scoring (\texttt{floodmap/metrics.py}), A8 Spark-vs-local parity verification, final held-out test and Bolivia scoring (E4), and flood triage list / dashboard (F1--F2, G1). \\
 \bottomrule
 \end{tabular}
