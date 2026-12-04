@@ -213,23 +213,58 @@ what the dashboard's triage list needs.
 The comparison uses the 90 official Sen1Floods11 v1.1 hand-labeled test
 chips. The test manifest SHA-256 is
 `8b598c9438042f3ed8aed4484268387fae1aa5b660882e1c5b4c1218eba63d67`.
-Both available runs use the same 20,443,959 valid pixels (hand label 0 or 1
-and both radar bands finite). Water IoU, precision, and recall use pooled
-pixel counts. Flooded-area error is the mean absolute difference in
-non-permanent-water flood fractions per chip, over the 88 chips with valid
-pixels, expressed in percentage points.
+All models use the same 20,443,959 valid pixels (hand label 0 or 1 and both
+radar bands finite). Water IoU, precision, and recall use pooled pixel counts.
+Flooded-area error is the mean absolute difference in non-permanent-water
+flood fractions per chip, over the 88 chips with valid pixels, expressed in
+percentage points.
 
 | Test model | IoU | Precision | Recall | Flooded-area error (pp) | Provenance |
 |---|---:|---:|---:|---:|---|
 | Dataset S1 Otsu | 0.5545 | 0.6820 | 0.7478 | 6.19 | Fixed `S1OtsuLabelHand` mask. No training or threshold selection. |
 | Published final S1 U-Net | 0.6822 | 0.8118 | 0.8104 | 2.94 | PR #11 and `weights-unet-s1-final` release. Hand labels plus 1,008 S2-index weak crops per epoch, S1 inputs, seed 0, epoch 32, validation threshold 0.30. |
-| Intended final Spark XGBoost | — | — | — | — | Dashboard instructions specify S1 hand-only, depth 8, learning rate 0.05, 400 rounds, seed 0, and a target of 5 million class-balanced rows. The matching tuning run selected 0.80 on validation. Final checkpoint and test artifacts remain unverified. |
+| Final Spark XGBoost, hand-only | 0.6357 | 0.8029 | 0.7532 | 3.70 | `results/xgb_final_bolivia_s0`; S1 features, 5M hand rows, seed 0, validation threshold 0.80. |
+| Final Spark XGBoost, 25% S2-index weak | 0.6378 | 0.8114 | 0.7488 | 3.68 | `results/xgb_final_s2index_replace25_s0`; S1 features, 5M total rows (25% S2-index weak labels), seed 0, validation threshold 0.80. |
 
 The published U-Net improves pooled test IoU over Otsu by 0.1277 and
 reduces mean flooded-area error by 3.24 percentage points. The hand-only
 radar U-Net described in dashboard PR #12 is a separate training protocol.
-The published score does not establish its test performance. XGBoost's
-validation IoU is not part of this test comparison.
+The published score does not establish its test performance. The S2-index
+XGBoost setting was selected using validation only: its three-seed mean IoU
+was 0.606776 versus 0.606481 for hand-only. The seed-0 final refit scored
+0.606562 on validation and used threshold 0.80 for the held-out evaluations.
+Its test IoU is 0.0021 higher than the saved hand-only XGBoost run, while
+Bolivia IoU is nearly unchanged (0.5934 versus 0.5932). These small
+differences are descriptive, not evidence of a reliable improvement; test
+and Bolivia scores were not used to select the configuration.
+
+| XGBoost split | Chips | Scored pixels | Threshold | IoU | Precision | Recall | Flooded-area MAE (pp) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Validation | 86 | 20,274,154 | 0.80 | 0.6066 | 0.8018 | 0.7136 | 3.39 |
+| Test | 88 | 20,443,959 | 0.80 | 0.6378 | 0.8114 | 0.7488 | 3.68 |
+| Bolivia | 15 | 2,824,434 | 0.80 | 0.5934 | 0.8882 | 0.6414 | 4.80 |
+
+Test IoU by event for the selected XGBoost model:
+
+| Event | IoU | Precision | Recall |
+|---|---:|---:|---:|
+| Ghana | 0.494 | 0.878 | 0.531 |
+| India | 0.692 | 0.881 | 0.763 |
+| Mekong | 0.834 | 0.941 | 0.879 |
+| Nigeria | 0.862 | 0.933 | 0.919 |
+| Pakistan | 0.158 | 0.321 | 0.238 |
+| Paraguay | 0.582 | 0.686 | 0.793 |
+| Somalia | 0.333 | 0.679 | 0.395 |
+| Spain | 0.722 | 0.834 | 0.843 |
+| Sri-Lanka | 0.871 | 0.959 | 0.905 |
+| USA | 0.509 | 0.563 | 0.840 |
+
+The final Bolivia export contains 3,525,956 predictions across all 15
+radar-valid chips; its full-coverage prediction IoU matches the scored
+Bolivia result. The dashboard now uses this export, and the previous hand-only
+XGBoost export is preserved as `data/floodmap-dashboard/bolivia/predictions/xgboost_hand_only`.
+The selected model's `model.json` SHA-256 is
+`ba591033e113ba1a2990a2ab25fc50291000647bdba9af8dba22e154941dc3fe`.
 
 **Reproduce Otsu.** Place the 90 official test `S1OtsuLabelHand` GeoTIFFs
 alongside the test S1, label, and JRC rasters in the usual dataset layout.
@@ -257,9 +292,6 @@ can be reconstructed from each saved chip's full-precision IoU and water
 counts, then summed by event. This check matched every saved event count
 and the pooled totals without running either model.
 
-**Pending handoff.** Leo can supply the final XGBoost run's `metrics.json`
-and `chips_test.csv`, plus checkpoint/hash and validation run identifier.
-If test outputs are absent, the selected checkpoint and its frozen
-validation threshold are needed for test-only inference. For the hand-only
-U-Net, confirm whether it belongs in the report comparison or only the
-dashboard and identify its checkpoint and validation threshold.
+The hand-only U-Net remains a separate dashboard comparison; the selected
+dashboard U-Net uses S2-index weak labels as training targets and Sentinel-1
+as its only input.

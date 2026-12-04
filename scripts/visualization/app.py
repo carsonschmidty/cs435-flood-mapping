@@ -18,12 +18,14 @@ REPO = Path(__file__).resolve().parents[2]
 DATA_DIR = Path(os.environ.get("FLOODMAP_DASHBOARD_DATA", REPO / "data" / "floodmap-dashboard" / "bolivia"))
 MODEL_DIRS = {
     "XGBoost": DATA_DIR / "predictions" / "xgboost",
-    "U-Net": DATA_DIR / "predictions" / "unet",
+    "U-Net": DATA_DIR / "predictions" / "unet_s2index_weak1008",
+    "U-Net (hand-only)": DATA_DIR / "predictions" / "unet",
 }
 COLORS = {
     "Otsu baseline": (0, 213, 255),
     "XGBoost": (255, 92, 75),
     "U-Net": (75, 235, 137),
+    "U-Net (hand-only)": (75, 235, 137),
     "Hand labels": (255, 65, 217),
     "Permanent water": (72, 131, 255),
 }
