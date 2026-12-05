@@ -268,6 +268,16 @@ Leo & Spark ingest implementation (\texttt{scripts/spark\_ingest.py}), distribut
 \end{tabular}
 \end{table}
 
+\subsection{Use of AI Tools}
+Each statement below covers only that member's own work.
+
+% Each member writes their own statement: uncomment your line and fill it in.
+% \paragraph{Carter Hickerson.}
+% \paragraph{Vance John.}
+% \paragraph{Leo Bonequi.}
+
+\paragraph{Carson Schmidt.} I carried out my part of the project by directing an AI coding agent, Claude Code (Anthropic, model Claude Fable~5.2), between November~17 and December~4, 2026. My role was to direct the work and make the decisions, from my knowledge of the proposal, the course's requirements and the team's plan. I chose which models to build, set the direction that Spark handle data ingestion for both models, decided what entered the team repository and when, and agreed the division of model work with the team. I was the link between the agent and the team: I brought in what teammates reported (the state of the Spark preprocessing, the cluster's storage limits, the experiment design used for XGBoost, the need for released weights) and decided what the agent should do next. I had the agent explain the models, the data and each result, questioned whether the approach was valid, approved each experiment plan, and gave the go-ahead for the single held-out scoring run. Under that direction the agent wrote the code, tests and documentation committed under my name (the \texttt{floodmap} core, both models and their trainers, the prediction tables and the triage list), ran the U-Net training runs and the final scoring on my workstation, and drafted my sections of this report, the roadmap, the presenter handbook and, earlier, my section of the proposal. Its output was checked by the repository's unit tests, by reproducing the reference scores, and independently by teammates' cluster run, parity check and verification of the final run's saved results.
+
 % ==============================================================================
 \begin{thebibliography}{9}
 
