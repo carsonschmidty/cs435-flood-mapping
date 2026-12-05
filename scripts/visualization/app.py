@@ -1,5 +1,8 @@
 """Streamlit viewer for Bolivia S1 imagery and flood prediction overlays.
 
+The side-by-side view shows the radar image, the selected overlay and the hand
+labels next to each other; switch it off in the sidebar to see one large image.
+
     streamlit run scripts/visualization/app.py
 """
 
@@ -101,6 +104,7 @@ def main() -> None:
         if overlay_name in model_choices:
             prediction_view = st.radio("Model display", ["Predicted water", "Water probability"])
         remove_permanent = st.checkbox("Exclude permanent water from flood overlays", value=True)
+        side_by_side = st.checkbox("Side by side: radar, overlay, hand labels", value=True)
 
     chip_id = selected_chip["chip_id"]
     try:
@@ -147,19 +151,33 @@ def main() -> None:
         overlay_mask = permanent & rasters["radar_valid"]
         overlay_strength = overlay_mask.astype(np.float32)
 
+    base_image = image
     if overlay_name != "None":
         image = blend_overlay(image, overlay_strength, overlay_mask, COLORS[overlay_name], overlay_opacity)
 
-    left, right = st.columns([3, 1], gap="large")
+    def legend(name: str) -> str:
+        return f'<span style="color:rgb{COLORS[name]};font-size:1.2rem">■</span> {name} water pixels'
+
+    left, right = st.columns([4, 1] if side_by_side else [3, 1], gap="large")
     with left:
-        st.image(image, caption=f"{chip_id} · {base_band} with {overlay_name} overlay", width="stretch")
-        color = COLORS.get(overlay_name)
-        if color:
-            st.markdown(
-                f'<span style="color:rgb{color};font-size:1.2rem">■</span> '
-                f'{overlay_name} water pixels',
-                unsafe_allow_html=True,
+        if side_by_side:
+            label_mask = (reference == 1) & rasters["radar_valid"]
+            label_image = blend_overlay(
+                base_image, label_mask.astype(np.float32), label_mask, COLORS["Hand labels"], overlay_opacity
             )
+            # (caption, image, overlay named in the legend); the middle panel needs an overlay other than the labels.
+            panels = [(f"Radar ({base_band})", base_image, None)]
+            if overlay_name not in ("None", "Hand labels"):
+                panels.append((f"{overlay_name} overlay", image, overlay_name))
+            panels.append(("Hand labels", label_image, "Hand labels"))
+            for column, (caption, panel_image, name) in zip(st.columns(len(panels), gap="small"), panels):
+                column.image(panel_image, caption=f"{chip_id} · {caption}", width="stretch")
+                if name:
+                    column.markdown(legend(name), unsafe_allow_html=True)
+        else:
+            st.image(image, caption=f"{chip_id} · {base_band} with {overlay_name} overlay", width="stretch")
+            if overlay_name in COLORS:
+                st.markdown(legend(overlay_name), unsafe_allow_html=True)
     with right:
         st.subheader("Chip details")
         st.metric("Acquisition date", selected_chip["date"])
