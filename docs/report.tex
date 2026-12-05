@@ -41,7 +41,7 @@
 \maketitle
 
 \begin{abstract}
-Rapid post-flood situational awareness requires identifying inundated areas across wide geographic regions as soon as satellite imagery arrives. In this project, we build an end-to-end distributed flood mapping pipeline on the Sen1Floods11 dataset using Apache Spark, HDFS, Parquet, XGBoost, and a PyTorch U-Net. We convert 512$\times$512 Sentinel-1 synthetic aperture radar (SAR) chips into event-partitioned Parquet pixel tables with local texture features, train and compare pixel-level and spatial segmentation models under a unified evaluation protocol, and hold out an entire flood event (Bolivia) to test generalization to unseen geography. On the 89-chip validation split (20.3 million valid pixels), our radar-only U-Net reaches 0.655 water IoU and XGBoost (both single-machine and distributed Spark) reaches 0.606 IoU, outperforming the dataset's Otsu threshold reference (0.507 IoU). Adding weakly labeled chips whose labels were derived from Sentinel-2 lifts the radar-only U-Net to 0.668 mean validation IoU over six seeds, while weak labels derived from an Otsu radar threshold lower it. Scored once on held-out data, the final radar-only U-Net reaches 0.682 IoU on the 90 test chips and 0.675 on the unseen Bolivia event, against 0.638 and 0.593 for Spark XGBoost and 0.554 for the Otsu reference on the test chips.
+After a flood, responders need to know where the water is as soon as satellite imagery arrives. We build a distributed flood-mapping pipeline on the Sen1Floods11 dataset with Apache Spark, HDFS, Parquet, XGBoost, and a PyTorch U-Net. Spark converts 512$\times$512 Sentinel-1 radar chips into event-partitioned Parquet pixel tables with texture features, the models are compared under one evaluation protocol, and a whole flood event (Bolivia) is held out. We test the hypothesis that weakly labeled chips improve radar-only segmentation. On validation, the U-Net reaches 0.655 water IoU and XGBoost 0.606, against 0.507 for the dataset's Otsu reference. Weak labels derived from Sentinel-2 lift the U-Net to 0.668 (mean of six seeds); weak labels from an Otsu radar threshold lower it. Scored once on held-out data, the final U-Net reaches 0.682 IoU on the test chips and 0.675 on Bolivia, against 0.638 and 0.593 for Spark XGBoost and 0.554 for the Otsu reference on test.
 \end{abstract}
 
 % ==============================================================================
@@ -51,17 +51,17 @@ Rapid post-flood situational awareness requires identifying inundated areas acro
 \subsection{Problem Statement and Goal}
 Following major flood events, emergency responders and disaster-management agencies must determine where floodwater is located over regions far too large to inspect manually. The specific problem we solve is \textbf{per-pixel water segmentation} on 512$\times$512 satellite image chips (10\,m spatial resolution) from Sentinel-1 synthetic aperture radar (SAR), followed by \textbf{chip-level flood ranking and triage}: aggregating predicted water per chip, excluding permanent water bodies (rivers and lakes), and flagging high-uncertainty chips for human review.
 
-The goal of this project is twofold: (1) to engineer a scalable, reproducible Big Data preprocessing, training, and evaluation pipeline using Apache Spark and HDFS that supports both distributed tabular models and deep spatial segmentation networks under one shared scoring contract; and (2) to evaluate whether supplementing limited hand-labeled training chips with 4,384 weakly labeled chips improves radar-only flood segmentation accuracy.
+The goal of this project is twofold: (1) to engineer a scalable, reproducible Big Data preprocessing, training, and evaluation pipeline using Apache Spark and HDFS that supports both distributed tabular models and deep spatial segmentation networks under one shared scoring contract; and (2) to test one hypothesis: that adding the 4,384 weakly labeled chips to the limited hand-labeled training chips improves radar-only flood segmentation, measured as validation IoU against a model trained on hand labels alone.
 
 \subsection{Importance, Big Data Motivation, and Target Users}
 Timely flood mapping directly supports emergency dispatchers, humanitarian relief organizations, hydrologists, and local governments by prioritizing which communities and infrastructure corridors require immediate inspection.
 
-From a Big Data perspective, satellite Earth observation naturally produces high-volume, multi-modal raster collections. Across the 446 hand-labeled chips and 4,384 weakly labeled chips in Sen1Floods11, the dataset spans approximately 14\,GB of raw GeoTIFF imagery and roughly 1.27\,billion pixels. Expanding each valid pixel into 11--13 engineered features (backscatter, multi-scale neighborhood texture, and optional optical water indices) yields 57.3\,million training rows (4.1\,GB across all hand-labeled splits and 43.9\,GB for the Otsu weak-label Parquet table in HDFS). Decoding GeoTIFF rasters, computing boundary-safe neighborhood statistics, handling severe class imbalance (roughly 9.5\% water), and scoring tens of millions of pixels without exhausting single-machine memory make distributed processing with Apache Spark~\cite{zaharia2016spark} essential.
+From a Big Data perspective, satellite Earth observation naturally produces high-volume, multi-modal raster collections. Across the 446 hand-labeled chips and 4,384 weakly labeled chips in Sen1Floods11, the dataset spans approximately 14\,GB of raw GeoTIFF imagery and roughly 1.27\,billion pixels. Expanding each valid pixel into 11--13 engineered features (backscatter, multi-scale neighborhood texture, and optional optical water indices) yields 57.3\,million training rows (43.9\,GB for the Otsu weak-label Parquet table in HDFS). Decoding GeoTIFF rasters, computing boundary-safe neighborhood statistics, handling severe class imbalance (roughly 9.5\% water), and scoring tens of millions of pixels without exhausting single-machine memory make distributed processing with Apache Spark~\cite{zaharia2016spark} essential.
 
 \subsection{Background and Dataset Characteristics}
 Satellite flood mapping commonly relies on multispectral optical sensors such as Sentinel-2, where spectral indices like NDWI \cite{mcfeeters1996ndwi} and MNDWI \cite{xu2006mndwi} cleanly separate open water from land. However, severe storms and floods are frequently accompanied by dense cloud cover that renders optical imagery unusable. Sentinel-1 C-band SAR penetrates clouds and operates day and night, making it reliable during active floods, though radar backscatter suffers from speckle noise and terrain/urban ambiguities that simple thresholding (such as Otsu's method \cite{otsu1979threshold}) struggles to resolve.
 
-Prior work introduced the \textbf{Sen1Floods11} benchmark \cite{bonafilia2020sen1floods11}, combining Sentinel-1 SAR, Sentinel-2 optical imagery, JRC permanent water masks \cite{pekel2016jrc}, hand-drawn labels across 11 global flood events, and thousands of automatically generated weak labels. Our exploratory analysis highlights several defining characteristics of this dataset:
+Prior work introduced the \textbf{Sen1Floods11} benchmark \cite{bonafilia2020sen1floods11}, combining Sentinel-1 SAR, Sentinel-2 optical imagery, JRC permanent water masks \cite{pekel2016jrc}, hand-drawn labels across 11 global flood events, and thousands of automatically generated weak labels. Our exploratory analysis highlights three characteristics:
 \begin{itemize}
     \item \textbf{Severe class imbalance:} Only 9.51\% of valid training pixels and 11.01\% of valid validation pixels are water, ranging from 2.79\% (Ghana) to 29.99\% (Mekong) across events.
     \item \textbf{Substantial no-data rates:} 13.29\% of training pixels are invalid, overwhelmingly due to unlabeled pixels (8.76\,million) rather than missing radar (24,150 pixels).
@@ -76,12 +76,12 @@ Prior work introduced the \textbf{Sen1Floods11} benchmark \cite{bonafilia2020sen
 Every learned model in our pipeline outputs a per-pixel water probability $p \in [0,1]$, and every model, including the two threshold references, is evaluated on the exact same valid-pixel definition (\texttt{floodmap.data.valid\_mask}):
 \begin{enumerate}
     \item \textbf{Otsu Threshold Reference (\texttt{scripts/score\_otsu.py}):} The dataset's unsupervised radar baseline \cite{otsu1979threshold}. It requires no training and establishes the minimum performance floor (0.507 validation IoU) that learned models must beat.
-    \item \textbf{NDWI Threshold (\texttt{scripts/score\_ndwi.py}):} The optical counterpart of the Otsu reference. NDWI \cite{mcfeeters1996ndwi} is computed from Sentinel-2 bands B3 and B8, and a pixel is called water when its NDWI is at or above one cutoff. Nothing is trained: the cutoff is the one with the best pooled IoU on the training split. Because it needs cloud-free optical imagery, it is a reference for the optical runs and not a candidate for the radar-only final model.
+    \item \textbf{NDWI Threshold (\texttt{scripts/score\_ndwi.py}):} The optical counterpart of the Otsu reference: a pixel is water when its NDWI \cite{mcfeeters1996ndwi}, computed from Sentinel-2 bands B3 and B8, is at or above one cutoff chosen on the training split. It needs cloud-free optical imagery, so it is a reference and not a candidate for the radar-only final model.
     \item \textbf{XGBoost Pixel Classifier (\texttt{scripts/train\_xgboost.py}, \texttt{scripts/train\_\allowbreak xgboost\_spark.py}):} Gradient-boosted decision trees \cite{chen2016xgboost} trained on tabular pixel features both locally and distributed via \texttt{SparkXGBClassifier}. Because decision trees lack spatial awareness, we supply 3$\times$3 and 7$\times$7 window means and standard deviations of VV and VH backscatter. The selected depth-8 configuration uses 400 rounds, a learning rate of 0.05, histogram splits, and 0.8 row/column subsampling.
     \item \textbf{U-Net (\texttt{floodmap/models/unet.py}):} A 7.8M-parameter 2D convolutional encoder-decoder with skip connections \cite{ronneberger2015unet} trained on 256$\times$256 random crops using a masked binary cross-entropy + soft Dice loss (\texttt{masked\_bce\_dice}). Unlike tabular models, U-Net learns multi-scale spatial context directly from whole chips, preserving sharp flood boundaries while handling class imbalance through the Dice term.
 \end{enumerate}
 
-The proposal also listed logistic regression in Spark MLlib and DeepLabV3+ as candidates. They were dropped; Section~\ref{sec:deviations} gives the reasons.
+The proposal's other candidates were not carried through; see Section~\ref{sec:deviations}.
 % Random forest (Spark MLlib) is kept. When it has a validation score, add this item to the list above
 % and its row to Table 2:
 %   \item \textbf{Spark MLlib Random Forest (\texttt{scripts/train\_rf\_spark.py}):} A distributed tree-ensemble baseline built with \texttt{pyspark.ml.Pipeline}, \texttt{VectorAssembler} and \texttt{RandomForestClassifier}, trained and scored on the same pixel tables as XGBoost.
@@ -152,7 +152,7 @@ summed across all valid pixels of all scored chips, alongside precision, recall,
 \subsection{Exploratory Data Analysis and Cluster Parity}
 Distributed Spark EDA on the 341 development chips (252 train, 89 valid) matched local reference CSVs across all 6 tables (6,779 rows, zero differences) in 17.1\,s, and Spark ingest statistics matched the local \texttt{scripts/export\_pixel\_table.py} reference on all 57,279,257 training rows and 20,274,154 validation rows (0 bad labels or duplicate keys). Backscatter analysis confirmed that VH separates water from land better than VV (class histogram overlap 0.34 vs.\ 0.44; mean VH $-25.74$\,dB for water vs.\ $-16.43$\,dB for not water).
 
-Figure~\ref{fig:watershare} shows how unevenly water is spread across the flood events, and Figure~\ref{fig:backscatter} shows the backscatter of the two classes in each radar band.
+Figures~\ref{fig:watershare} and~\ref{fig:backscatter} show the water share by event and the backscatter of the two classes.
 
 \begin{figure}[H]
 \centering
@@ -164,16 +164,16 @@ Figure~\ref{fig:watershare} shows how unevenly water is spread across the flood 
 \begin{figure}[H]
 \centering
 \includegraphics[width=\textwidth]{b2_backscatter_by_class.png}
-\caption{VV and VH backscatter of water and non-water pixels on the training split. The two classes overlap in both bands, less so in VH. The solid line is the best single threshold for the band, and the dashed line is an Otsu threshold computed on the same pooled pixels.}
+\caption{VV and VH backscatter of water and non-water pixels on the training split. The solid line is the best single threshold for the band; the dashed line is an Otsu threshold on the same pixels.}
 \label{fig:backscatter}
 \end{figure}
 
 \subsection{Validation Model Performance}
-Table~\ref{tab:results} summarizes the verified validation-set results (89 chips, 20.3\,M valid pixels, 11.0\% water). The first three rows use Sentinel-2. The two learned models with optical input answer the proposal's question of whether the optical bands help, and they do, by about 0.2 IoU for both. Both are single runs on one machine, reported on validation only, and neither applies the Sentinel-2 cloud flag. The NDWI threshold is the optical baseline. With no training it reaches 0.712 IoU at a cutoff of $-0.06$ chosen on the training split (0.716 at the best cutoff on validation, and 0.672 at the conventional cutoff of 0), which is above every radar-only model in the table. None of the optical rows was taken to final scoring, because optical imagery is often unavailable under cloud during a flood. The remaining rows use Sentinel-1 only.
+Table~\ref{tab:results} summarizes the validation results (89 chips, 20.3\,M valid pixels, 11.0\% water). The first three rows use Sentinel-2. The optical bands help both learned models by about 0.2 IoU; both are single runs, reported on validation only, without the cloud flag. With no training, the NDWI threshold reaches 0.712 IoU at a cutoff of $-0.06$ chosen on the training split (0.672 at the conventional cutoff of 0), above every radar-only model. No optical row was taken to final scoring, because optical imagery is often unavailable under cloud during a flood. The remaining rows use Sentinel-1 only.
 
 \begin{table}[H]
 \centering
-\caption{Validation performance across candidate models (seed 0). For the NDWI threshold, $t$ is an NDWI cutoff chosen on the training split, not a probability threshold.}
+\caption{Validation performance across candidate models (seed 0). For the NDWI row, $t$ is the NDWI cutoff.}
 \label{tab:results}
 \small\setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}llccccc@{}}
@@ -222,7 +222,7 @@ Hand + 3$\times$ volume of weak & --- & 0.669 & --- & 0.604 \\
 Three results follow. First, Otsu weak labels lower validation IoU for both models at every step, from 0.652 to 0.562 for the U-Net and from 0.606 to 0.539 for XGBoost. An Otsu label is itself a threshold on the radar image, so it teaches a model to reproduce that threshold; scored against hand labels, the Otsu labels reach only 0.507 IoU. Second, S2-index weak labels can stand in for hand labels at almost no cost: every replacement share stays within 0.008 of the hand-only U-Net and within 0.009 of hand-only XGBoost. Third, added on top of all the hand-labeled crops, S2-index weak chips raise the U-Net from 0.652 to 0.668 (standard deviations 0.005 and 0.007 over six seeds each, with every weak run above every hand-only run), and tripling the weak volume adds nothing further. XGBoost shows no such gain. Its seed-to-seed standard deviation is below 0.001, so a per-pixel model with 5 million sampled rows is already saturated, whereas the U-Net has only 252 hand-labeled scenes to learn spatial context from. By event, the U-Net's gain is concentrated in Ghana, where validation IoU rises from 0.610 to 0.730.
 
 \subsection{Final Held-Out Results}
-Each selected model was trained once more and scored a single time on the 90 test chips (20,443,959 valid pixels, 12.3\% water) and the 15 Bolivia chips (2,824,434 valid pixels, 16.0\% water), at the threshold chosen on validation (0.30 for the U-Net, 0.80 for XGBoost). No model was changed afterwards. Table~\ref{tab:final} gives the results.
+Each selected model was trained once more and scored a single time on the 90 test chips (20,443,959 valid pixels, 12.3\% water) and the 15 Bolivia chips (2,824,434 valid pixels, 16.0\% water), at the threshold chosen on validation (0.30 for the U-Net, 0.80 for XGBoost). No model was changed afterwards (Table~\ref{tab:final}).
 
 \begin{table}[H]
 \centering
@@ -272,12 +272,12 @@ All events (pooled) & 90 & 0.554 & 0.638 & 0.682 \\
 
 \subsection{Leave-One-Event-Out Cross-Validation}
 \label{sec:loeo}
-The proposal calls for cross-validating the Spark models with folds that each leave out one flood event. We ran this for Spark XGBoost, the one Spark model that was scored, with the selected settings (depth 8, learning rate 0.05, 400 rounds, 5 million sampled rows at a 50/50 class mix). Each of the ten folds trains on the hand-labeled training chips of nine events and is scored on every valid pixel of the tenth, at its true class mix. One threshold is used for all folds: 0.85, the one with the best mean IoU across them. The run used the hand-labeled training table only, because the weak-label tables are stored on the cluster, and took 23 minutes. Table~\ref{tab:loeo} gives the folds.
+We cross-validated Spark XGBoost, at its selected settings, with ten folds that each leave out one flood event: a fold trains on the hand-labeled training chips of nine events and is scored on every valid pixel of the tenth. One threshold, 0.85, is used for all folds; it is the one with the best mean IoU across them. The run used hand-labeled rows only and took 23 minutes (Table~\ref{tab:loeo}).
 
 \begin{table}[H]
 \centering
 \small
-\caption{Leave-one-event-out cross-validation of Spark XGBoost, Sentinel-1 input only. Each row is scored on an event the model did not train on.}
+\caption{Leave-one-event-out cross-validation of Spark XGBoost, Sentinel-1 input only, by held-out event.}
 \label{tab:loeo}
 \begin{tabular}{@{}lcccc@{}}
 \toprule
@@ -300,19 +300,20 @@ Pooled over all folds & & 0.535 & & \\
 \end{tabular}
 \end{table}
 
-On an event it has not seen, XGBoost averages 0.480 IoU (0.412 with the threshold left at 0.5). Pooled over all folds the IoU is 0.535, against 0.606 pooled on the validation chips, whose events the model trained on. The folds range from 0.820 (Mekong) to 0.199 (Somalia). The per-pixel model is therefore less accurate on an event it has not seen, and unevenly so, which agrees with its Bolivia result (0.593 against 0.638 on the test chips). Each fold is scored on that event's training chips, so these figures cannot be compared chip for chip with the test scores in Table~\ref{tab:events}.
+On an unseen event XGBoost averages 0.480 IoU, and 0.535 pooled over all folds, against 0.606 on the validation chips, whose events it trained on. The folds range from 0.820 (Mekong) to 0.199 (Somalia). The per-pixel model is therefore less accurate, and unevenly so, on a new event, which agrees with its Bolivia result (0.593 against 0.638 on test). The folds are scored on training chips, so they are not comparable chip for chip with Table~\ref{tab:events}.
 
 \subsection{Triage List Quality}
 The triage list (\texttt{scripts/triage.py}) ranks chips by predicted flooded share, excluding JRC permanent water, and flags for review the 15\% of chips with the highest mean prediction entropy. The 15\% was fixed before any held-out chip was ranked. For the final U-Net, the Spearman rank correlation between predicted and true flooded share is 0.83 on validation, 0.82 on test, and 0.92 on Bolivia, and 9 of the 10 truly most flooded test chips are among the first 10 of the list. The review flag is informative: the mean flooded-area error on flagged chips is 11.2 percentage points on test against 1.5 on the rest (7.0 against 1.7 on validation, and 6.2 against 2.5 on Bolivia).
 
 
 \subsection{Dashboard}
-The Streamlit dashboard (\texttt{scripts/visualization/app.py}) presents the results for the 15 held-out Bolivia chips. Its viewer page shows a chip's Sentinel-1 image, the same image under one selectable overlay (the Otsu reference, a model's prediction, or permanent water), and the hand labels, either side by side or as one large image. Its triage page (Figure~\ref{fig:dashboard}) follows the flow set out in the proposal. It lists the chips ranked by predicted flooded share with the least certain ones flagged for review, maps the chip centres colored by the same share, and shows the radar image, the prediction and the hand label side by side for the chip selected in the list or on the map. The dashboard reads saved prediction tables; it does not run a model or tune a threshold.
+The Streamlit dashboard (\texttt{scripts/visualization/app.py}) presents the saved predictions for the 15 held-out Bolivia chips; it does not run a model. Its viewer page shows a chip's radar image, one selectable overlay and the hand labels side by side. Its triage page (Figure~\ref{fig:dashboard}) lists the chips ranked by predicted flooded share with the least certain ones flagged for review, maps the chip centres colored by the same share, and shows radar, prediction and hand label for the chip selected in the list or on the map.
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.66\textwidth]{triage_page.png}
-\caption{Triage page of the dashboard for the final U-Net on the Bolivia chips: the ranked list with review flags, the chip map, and the selected chip's radar image, prediction and hand label.}
+\begin{minipage}[t]{0.49\textwidth}\vspace{0pt}\includegraphics[width=\linewidth]{triage_page_list.png}\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}\vspace{0pt}\includegraphics[width=\linewidth]{triage_page_chip.png}\end{minipage}
+\caption{Triage page of the dashboard for the final U-Net on the Bolivia chips: ranked list and chip map (left), selected chip (right).}
 \label{fig:dashboard}
 \end{figure}
 
@@ -321,38 +322,30 @@ The Streamlit dashboard (\texttt{scripts/visualization/app.py}) presents the res
 % ==============================================================================
 
 \subsection{Interpretation of Results}
-Our experiments demonstrate three clear findings on the development splits:
+Three findings on the development splits:
 \begin{enumerate}
     \item \textbf{Spatial context matters for radar flood mapping:} On Sentinel-1 alone, U-Net (0.655 IoU) outperforms XGBoost (0.606 IoU) by $+0.049$ IoU, and both substantially beat the Otsu baseline (0.507 IoU). Even with 3$\times$3 and 7$\times$7 texture statistics, per-pixel trees cannot match a multi-scale convolutional receptive field. The gap holds on held-out data: 0.682 against 0.638 IoU on the test chips, and 0.675 against 0.593 on the unseen Bolivia event.
     \item \textbf{Class-balanced sampling requires threshold tuning:} Training XGBoost on a 50/50 water/land sample (vs.\ 9.5\% true water) inflates predicted probabilities; leaving the decision threshold at 0.5 drops Spark XGBoost to 0.486 IoU (below Otsu), whereas selecting $t = 0.80$ on validation recovers $+0.120$ IoU (0.606).
     \item \textbf{Single-machine and distributed implementations agree:} Local XGBoost and Spark XGBoost match within 0.001 IoU (0.606 vs.\ 0.606), validating both the distributed Parquet pipeline and the Spark aggregation scorer.
 \end{enumerate}
 
-Adding Sentinel-2 optical indices raises validation IoU by roughly $+0.20$ for both models (0.854 U-Net, 0.829 XGBoost), and a single NDWI cutoff with no training (0.712) outscores the best radar-only model (0.672). However, these optical numbers must be interpreted cautiously: Sen1Floods11 hand labels were originally annotated with optical imagery visible, the reported runs predate our B3 cloud flag (which flags 1.51\% of train pixels and up to 6.40\% in Paraguay), and optical bands are frequently unavailable under storm clouds. On the project's main question, the weakly labeled chips help the radar-only U-Net only when their labels come from the Sentinel-2 indices: added to all the hand-labeled crops they raise mean validation IoU from 0.652 to 0.668, while Otsu-derived weak labels lower it at every share, and XGBoost gains from neither source. Weak data is worth as much as the independent information in its labels: an Otsu label is a function of the same radar image the model already sees, whereas an S2-index label carries what the optical sensor saw. The resulting model still needs only Sentinel-1 at prediction time.
+Sentinel-2 input raises validation IoU by about 0.20 for both models (0.854 U-Net, 0.829 XGBoost), and an NDWI cutoff with no training (0.712) outscores the best radar-only model (0.672). These optical numbers need caution: the hand labels were drawn with optical imagery visible, the runs do not apply the cloud flag, and optical bands are often unavailable under storm clouds. The experiments support our hypothesis only in part. Weakly labeled chips help the radar-only U-Net when their labels come from the Sentinel-2 indices: added to all the hand-labeled crops they raise mean validation IoU from 0.652 to 0.668. The hypothesis fails for Otsu-derived weak labels, which lower IoU at every share, and for XGBoost, which gains from neither source. Weak data is worth as much as the independent information in its labels: an Otsu label is a function of the same radar image the model already sees, whereas an S2-index label carries what the optical sensor saw.
+
+For responders, the result is a model that needs only Sentinel-1 at prediction time, so it works under cloud. It holds its accuracy on a flood it never saw (0.675 IoU on Bolivia) and roughly halves the flooded-area error of the Otsu reference, and its least certain chips are flagged for review.
 
 \subsection{Technical Challenges}
-Key engineering and modeling challenges encountered include:
+Key challenges:
 \begin{itemize}
     \item \textbf{Driver memory and data skew:} Collecting pixel-level predictions to the Spark driver is infeasible at 20--57\,M rows. Implementing per-chip threshold-sweep aggregation directly in Spark SQL resolved this bottleneck.
     \item \textbf{Executor environment packaging:} Distributing Rasterio, PyArrow, and \texttt{floodmap} to YARN/standalone executors required consistent Python virtual environments and \texttt{-{}-py-files} bundling.
-    \item \textbf{Optical cloud flag without QA masks:} Sen1Floods11 has no optical cloud QA band, so likely cloud is flagged with a heuristic: all three visible bands (B2, B3, B4) at or above 2{,}300, or the cirrus band B10 at or above 900. The cutoffs are the 99th percentiles on the training split, rounded up. The flag marks 1.51\% of training pixels and 0.58\% of validation pixels (\texttt{docs/EDA.md}). It is stored in the optical pixel tables, but no reported model uses it: the optical runs in Table~\ref{tab:results} predate it.
+    \item \textbf{Optical cloud flag without QA masks:} Sen1Floods11 has no optical cloud QA band, so likely cloud is flagged where all three visible bands (B2, B3, B4) are at or above 2{,}300 or the cirrus band B10 is at or above 900, the rounded 99th percentiles on the training split. The flag marks 1.51\% of training pixels; no reported model uses it.
     \item \textbf{Epoch-to-epoch variance:} U-Net validation IoU fluctuates by $\sim 0.01$ between epochs (last-10-epoch mean 0.629 vs.\ best-epoch 0.655 on S1), motivating multi-seed evaluation for weak-label comparisons.
 \end{itemize}
 
 \subsection{Deviations from the Proposal}
 \label{sec:deviations}
-The delivered project departs from the proposal in the following ways.
-\begin{itemize}
-    \item \textbf{Logistic regression (Spark MLlib):} dropped. It was not started. We spent the remaining development and cluster time on the weak-label experiments for XGBoost and the U-Net, which the proposal names as the main question, rather than on a model it lists as a simple baseline.
-    % If the random forest gets a validation score, delete the next item, add the model to Section 2.1 and uncomment its row in Table 2.
-    \item \textbf{Random forest (Spark MLlib):} not scored. A trainer was written with \texttt{pyspark.ml}, but it was not run to a validated score, so no Spark MLlib model appears in Table~\ref{tab:results} and XGBoost on Spark is the only distributed tabular model.
-    \item \textbf{DeepLabV3+:} dropped. The proposal listed it for comparison only. Answering the weak-label question needed repeated runs of one segmentation model over several seeds, so a second architecture was not trained.
-    \item \textbf{Von} (a pretrained decision model that would have labeled each chip as urgent review or no action): dropped. The proposal made it conditional on time. The triage list uses the rule-based ranking and review flag from the proposal instead.
-    \item \textbf{Sentinel-2 cloud flag:} computed and stored, but not applied. The proposal marks optical features as missing where cloud is flagged. The optical runs in Table~\ref{tab:results} were made before the flag existed and were not repeated with it.
-    \item \textbf{Scoring in Spark:} the proposal has Spark score every model. Spark scores the tabular models. The U-Net is scored on the GPU workstation, under the same valid-pixel rule and the same metric definitions.
-    \item \textbf{Leave-one-event-out cross-validation:} run for Spark XGBoost only, the one Spark model that was scored, and after the final models had been chosen. It therefore checks how the model generalizes to an unseen event (Section~\ref{sec:loeo}) and did not serve as the model-selection step the proposal describes.
-\end{itemize}
-One consequence follows for model selection. XGBoost and the U-Net were not picked from a first-round test of every candidate, as the proposal planned. They were the two candidates implemented first, and both beat the Otsu reference on validation (Table~\ref{tab:results}). The NDWI threshold scores higher than either on validation, but it depends on cloud-free optical imagery, the constraint the radar-only models exist to remove.
+% If the random forest gets a validation score, reword its clause below, add the model to Section 2.1 and uncomment its row in Table 2.
+Of the proposed candidates, logistic regression and DeepLabV3+ were not built, and the Spark MLlib random forest was written but not run to a validated score; the time went to the weak-label experiments, which the proposal names as the main question. Von, an optional pretrained triage model, was dropped in favor of the rule-based ranking. The Sentinel-2 cloud flag is stored but not applied to any reported model. The U-Net is scored on the GPU workstation rather than in Spark, under the same valid-pixel rule and metric definitions. Leave-one-event-out cross-validation covers Spark XGBoost only and was run after model selection, so it checks generalization and did not select the model. Finally, XGBoost and the U-Net were not picked from a first-round test of every candidate. The proposal named the U-Net as the likely main model and XGBoost as the strongest tabular candidate, so they were built first, and both beat the Otsu reference on validation (Table~\ref{tab:results}).
 
 % ==============================================================================
 \section{Project Contributions}
