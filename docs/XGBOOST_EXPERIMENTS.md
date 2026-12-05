@@ -427,3 +427,71 @@ the highest mean validation IoU (0.606776 versus 0.606481 for hand-only), but
 the margin was small. The selected seed-0 model was subsequently refit and
 evaluated once on test and Bolivia; see [RESULTS.md](./RESULTS.md) for those
 scores and the saved run artifacts.
+
+## Recorded training throughput
+
+The saved `metrics.json` files record `requested_train_rows` and
+`train_seconds`. The table below estimates nominal training throughput as
+requested rows divided by `train_seconds`, in thousands of rows per second
+(krows/s). Seed values appear in seed order 0, 1, 2. Spark's stratified
+sampling is probabilistic, so the actual sampled row count may differ slightly
+from the requested count; exact realized-row throughput cannot be recovered
+from these metrics.
+
+`train_seconds` measures sample selection and model fitting. It excludes
+validation scoring and is not the full Spark application wall time. These
+figures are useful as recorded per-run timings, not as a controlled comparison
+of cluster throughput across configurations with different row counts, tree
+depths, or boosting rounds.
+
+### Hand-only tuning runs
+
+| Configuration | `train_seconds` | Throughput |
+|---|---:|---:|
+| Depth 4, learning rate 0.05, 400 rounds | 50.1 s | 99.80 krows/s |
+| Depth 4, learning rate 0.10, 400 rounds | 46.3 s | 107.99 krows/s |
+| Depth 6, learning rate 0.05, 400 rounds | 59.1 s | 84.60 krows/s |
+| Depth 6, learning rate 0.10, 400 rounds (baseline) | 58.7 s | 85.18 krows/s |
+| Depth 8, learning rate 0.05, 400 rounds (seed 0 tuning run) | 119.0 s | 42.02 krows/s |
+| Depth 8, learning rate 0.10, 400 rounds | 82.7 s | 60.46 krows/s |
+| Depth 8, learning rate 0.05, 200 rounds | 56.4 s | 88.65 krows/s |
+| Depth 8, learning rate 0.05, 400 rounds (seed 1) | 89.0 s | 56.18 krows/s |
+| Depth 8, learning rate 0.05, 400 rounds (seed 2) | 88.3 s | 56.63 krows/s |
+| Depth 8, learning rate 0.05, 800 rounds | 149.9 s | 33.36 krows/s |
+
+Each run requested 5M rows. The seed-0 400-round tuning run is listed
+separately because it is the existing tuning artifact; it was not rerun as
+part of the three-seed weak-label comparison.
+
+### Weak-label replacement and additive runs
+
+| Training mixture | Throughput by seed (krows/s) | Mean (krows/s) |
+|---|---|---:|
+| Otsu replacement, 25% | 44.88, 42.59, 42.52 | 43.33 |
+| Otsu replacement, 50% | 42.55, 42.81, 42.77 | 42.71 |
+| Otsu replacement, 75% | 43.59, 42.99, 43.86 | 43.48 |
+| Otsu replacement, 100% | 10.57, 46.73, 46.43 | 34.58 |
+| S2-index replacement, 25% | 44.33, 45.29, 44.33 | 44.65 |
+| S2-index replacement, 50% | 42.55, 42.44, 44.72 | 43.24 |
+| S2-index replacement, 75% | 42.74, 42.37, 41.98 | 42.36 |
+| S2-index replacement, 100% | 42.59, 42.48, 42.81 | 42.63 |
+| S2-index additive, 10M total rows | 63.37, 63.49, 64.02 | 63.63 |
+| S2-index additive, 20M total rows | 84.89, 83.19, 84.18 | 84.09 |
+
+Replacement runs requested 5M rows each; additive runs requested 10M or 20M
+rows. The Otsu 100% seed-0 run took 473.0 seconds (10.57 krows/s), while seeds
+1 and 2 were 107.0 and 107.7 seconds (46.73 and 46.43 krows/s); its mean is
+therefore strongly affected by that run.
+
+### Final and smoke runs
+
+| Run | Requested rows | `train_seconds` | Throughput |
+|---|---:|---:|---:|
+| Hand-only final (`xgb_final_bolivia_s0`) | 5M | 90.0 s | 55.56 krows/s |
+| Selected final, 25% S2-index weak (`xgb_final_s2index_replace25_s0`) | 5M | 110.9 s | 45.09 krows/s |
+| Smoke test (`xgb_smoke`) | 100K | 15.2 s | 6.58 krows/s |
+
+The run folders and their `metrics.json` files are generated outputs and are
+not included in a fresh checkout. The leave-one-event-out run records fold
+times in its separate evaluation artifact, not in these `metrics.json`
+throughput figures.
