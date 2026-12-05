@@ -8,9 +8,12 @@
 \usepackage{booktabs}
 \usepackage{array}
 \usepackage{graphicx}
+\graphicspath{{../figures/eda/}{figures/eda/}}
 \usepackage{hyperref}
 \usepackage{xcolor}
 \usepackage{listings}
+\tolerance=1000
+\setlength{\emergencystretch}{3em}
 
 \hypersetup{
     colorlinks=true,
@@ -35,7 +38,7 @@
 \maketitle
 
 \begin{abstract}
-Rapid post-flood situational awareness requires identifying inundated areas across wide geographic regions as soon as satellite imagery arrives. In this project, we build an end-to-end distributed flood mapping pipeline on the Sen1Floods11 dataset using Apache Spark, HDFS, Parquet, XGBoost, Spark MLlib, and a PyTorch U-Net. We convert 512$\times$512 Sentinel-1 synthetic aperture radar (SAR) chips into event-partitioned Parquet pixel tables with local texture features, train and compare pixel-level and spatial segmentation models under a unified evaluation protocol, and hold out an entire flood event (Bolivia) to test generalization to unseen geography. On the 89-chip validation split (20.3 million valid pixels), our radar-only U-Net reaches 0.655 water IoU and XGBoost (both single-machine and distributed Spark) reaches 0.606 IoU, outperforming the dataset's Otsu threshold reference (0.507 IoU). Adding weakly labeled chips whose labels were derived from Sentinel-2 lifts the radar-only U-Net to 0.668 mean validation IoU over six seeds, while weak labels derived from an Otsu radar threshold lower it. Scored once on held-out data, the final radar-only U-Net reaches 0.682 IoU on the 90 test chips and 0.675 on the unseen Bolivia event, against 0.638 and 0.593 for Spark XGBoost and 0.555 for the Otsu reference on the test chips.
+Rapid post-flood situational awareness requires identifying inundated areas across wide geographic regions as soon as satellite imagery arrives. In this project, we build an end-to-end distributed flood mapping pipeline on the Sen1Floods11 dataset using Apache Spark, HDFS, Parquet, XGBoost, and a PyTorch U-Net. We convert 512$\times$512 Sentinel-1 synthetic aperture radar (SAR) chips into event-partitioned Parquet pixel tables with local texture features, train and compare pixel-level and spatial segmentation models under a unified evaluation protocol, and hold out an entire flood event (Bolivia) to test generalization to unseen geography. On the 89-chip validation split (20.3 million valid pixels), our radar-only U-Net reaches 0.655 water IoU and XGBoost (both single-machine and distributed Spark) reaches 0.606 IoU, outperforming the dataset's Otsu threshold reference (0.507 IoU). Adding weakly labeled chips whose labels were derived from Sentinel-2 lifts the radar-only U-Net to 0.668 mean validation IoU over six seeds, while weak labels derived from an Otsu radar threshold lower it. Scored once on held-out data, the final radar-only U-Net reaches 0.682 IoU on the 90 test chips and 0.675 on the unseen Bolivia event, against 0.638 and 0.593 for Spark XGBoost and 0.555 for the Otsu reference on the test chips.
 \end{abstract}
 
 % ==============================================================================
@@ -50,7 +53,7 @@ The goal of this project is twofold: (1) to engineer a scalable, reproducible Bi
 \subsection{Importance, Big Data Motivation, and Target Users}
 Timely flood mapping directly supports emergency dispatchers, humanitarian relief organizations, hydrologists, and local governments by prioritizing which communities and infrastructure corridors require immediate inspection.
 
-From a Big Data perspective, satellite Earth observation naturally produces high-volume, multi-modal raster collections. Across the 446 hand-labeled chips and 4,384 weakly labeled chips in Sen1Floods11, the dataset spans approximately 14\,GB of raw GeoTIFF imagery and roughly 1.27\,billion labeled pixels. Expanding each valid pixel into 11--13 engineered features (backscatter, multi-scale neighborhood texture, and optional optical water indices) yields 57.3\,million training rows (4.1\,GB across all hand-labeled splits and 43.9\,GB for the Otsu weak-label Parquet table in HDFS). Decoding GeoTIFF rasters, computing boundary-safe neighborhood statistics, handling severe class imbalance (roughly 9.5\% water), and scoring tens of millions of pixels without exhausting single-machine memory make distributed processing with Apache Spark essential.
+From a Big Data perspective, satellite Earth observation naturally produces high-volume, multi-modal raster collections. Across the 446 hand-labeled chips and 4,384 weakly labeled chips in Sen1Floods11, the dataset spans approximately 14\,GB of raw GeoTIFF imagery and roughly 1.27\,billion labeled pixels. Expanding each valid pixel into 11--13 engineered features (backscatter, multi-scale neighborhood texture, and optional optical water indices) yields 57.3\,million training rows (4.1\,GB across all hand-labeled splits and 43.9\,GB for the Otsu weak-label Parquet table in HDFS). Decoding GeoTIFF rasters, computing boundary-safe neighborhood statistics, handling severe class imbalance (roughly 9.5\% water), and scoring tens of millions of pixels without exhausting single-machine memory make distributed processing with Apache Spark~\cite{zaharia2016spark} essential.
 
 \subsection{Background and Dataset Characteristics}
 Satellite flood mapping commonly relies on multispectral optical sensors such as Sentinel-2, where spectral indices like NDWI \cite{mcfeeters1996ndwi} and MNDWI \cite{xu2006mndwi} cleanly separate open water from land. However, severe storms and floods are frequently accompanied by dense cloud cover that renders optical imagery unusable. Sentinel-1 C-band SAR penetrates clouds and operates day and night, making it reliable during active floods, though radar backscatter suffers from speckle noise and terrain/urban ambiguities that simple thresholding (such as Otsu's method \cite{otsu1979threshold}) struggles to resolve.
@@ -69,11 +72,15 @@ Prior work introduced the \textbf{Sen1Floods11} benchmark \cite{bonafilia2020sen
 \subsection{Candidate Models and Selection Justification}
 Every model in our pipeline outputs a per-pixel water probability $p \in [0,1]$ and is evaluated on the exact same valid-pixel definition (\texttt{floodmap.data.valid\_mask}):
 \begin{enumerate}
-    \item \textbf{Otsu Threshold Reference (\texttt{score\_otsu.py}):} The dataset's unsupervised radar baseline \cite{otsu1979threshold}. It requires no training and establishes the minimum performance floor (0.507 validation IoU) that learned models must beat.
-    \item \textbf{Spark MLlib Baselines (\texttt{train\_rf\_spark.py}, planned Logistic Regression \& NDWI):} Distributed linear and tree-ensemble baselines using \texttt{pyspark.ml.Pipeline} with \texttt{VectorAssembler} and \texttt{RandomForestClassifier} (or \texttt{LogisticRegression} with \texttt{StandardScaler}). These validate Spark MLlib scalability on the Parquet pixel tables.
-    \item \textbf{XGBoost Pixel Classifier (\texttt{train\_xgboost.py}, \texttt{train\_xgboost\_spark.py}):} Gradient-boosted decision trees \cite{chen2016xgboost} trained on tabular pixel features both locally and distributed via \texttt{SparkXGBClassifier}. Because decision trees lack spatial awareness, we supply 3$\times$3 and 7$\times$7 window means and standard deviations of VV and VH backscatter. The selected depth-8 configuration uses 400 rounds, a learning rate of 0.05, histogram splits, and 0.8 row/column subsampling.
+    \item \textbf{Otsu Threshold Reference (\texttt{scripts/score\_otsu.py}):} The dataset's unsupervised radar baseline \cite{otsu1979threshold}. It requires no training and establishes the minimum performance floor (0.507 validation IoU) that learned models must beat.
+    \item \textbf{XGBoost Pixel Classifier (\texttt{scripts/train\_xgboost.py}, \texttt{scripts/train\_\allowbreak xgboost\_spark.py}):} Gradient-boosted decision trees \cite{chen2016xgboost} trained on tabular pixel features both locally and distributed via \texttt{SparkXGBClassifier}. Because decision trees lack spatial awareness, we supply 3$\times$3 and 7$\times$7 window means and standard deviations of VV and VH backscatter. The selected depth-8 configuration uses 400 rounds, a learning rate of 0.05, histogram splits, and 0.8 row/column subsampling.
     \item \textbf{U-Net (\texttt{floodmap/models/unet.py}):} A 7.8M-parameter 2D convolutional encoder-decoder with skip connections \cite{ronneberger2015unet} trained on 256$\times$256 random crops using a masked binary cross-entropy + soft Dice loss (\texttt{masked\_bce\_dice}). Unlike tabular models, U-Net learns multi-scale spatial context directly from whole chips, preserving sharp flood boundaries while handling class imbalance through the Dice term.
 \end{enumerate}
+
+The proposal also listed logistic regression in Spark MLlib and DeepLabV3+ as candidates. They were dropped; Section~\ref{sec:deviations} gives the reasons.
+% Random forest (Spark MLlib) is kept. When it has a validation score, add this item to the list above
+% and its row to Table 2:
+%   \item \textbf{Spark MLlib Random Forest (\texttt{scripts/train\_rf\_spark.py}):} A distributed tree-ensemble baseline built with \texttt{pyspark.ml.Pipeline}, \texttt{VectorAssembler} and \texttt{RandomForestClassifier}, trained and scored on the same pixel tables as XGBoost.
 
 \subsection{System Architecture and Dataflow}
 Our software architecture separates distributed data engineering from model training through a shared schema contract (\texttt{floodmap/columns.py}) and unified scorer (\texttt{floodmap/metrics.py}):
@@ -89,12 +96,13 @@ Our software architecture separates distributed data engineering from model trai
 % ==============================================================================
 
 \subsection{Dataset Description, Size, and Splits}
-We use \textbf{Sen1Floods11 v1.1} (\url{https://github.com/cloudtostreet/Sen1Floods11}) \cite{bonafilia2020sen1floods11}. The hand-labeled subset is approximately 1.9\,GB and the weakly labeled Sentinel-1 + label subset is approximately 7.4\,GB. Table~\ref{tab:splits} summarizes the dataset splits. All Bolivia chips (15 hand-labeled) are isolated into a held-out \texttt{bolivia} split, and weak Bolivia chips are excluded so no model sees Bolivia during training or model selection.
+We use \textbf{Sen1Floods11 v1.1} (\url{https://github.com/cloudtostreet/Sen1Floods11}) \cite{bonafilia2020sen1floods11}. The upstream repository gives the full dataset as about 14\,GB. The parts this project downloads and uses total 9.1\,GB on disk: 1.8\,GB for the hand-labeled chips with their Sentinel-2 bands, labels and permanent-water masks, and 7.4\,GB for the weakly labeled Sentinel-1 chips with both weak label sets. Table~\ref{tab:splits} summarizes the dataset splits. All Bolivia chips (15 hand-labeled) are isolated into a held-out \texttt{bolivia} split, and weak Bolivia chips are excluded so no model sees Bolivia during training or model selection.
 
 \begin{table}[ht]
 \centering
 \caption{Sen1Floods11 v1.1 dataset splits and valid-pixel counts.}
 \label{tab:splits}
+\small\setlength{\tabcolsep}{5pt}
 \begin{tabular}{@{}llrl@{}}
 \toprule
 \textbf{Split} & \textbf{Chips} & \textbf{Valid Pixels} & \textbf{Purpose} \\
@@ -116,15 +124,14 @@ Each chip is a 512$\times$512 GeoTIFF at 10\,m resolution containing:
     \item \textbf{Labels and Masks:} Pixel label $\in \{0 \text{ (not water)}, 1 \text{ (water)}, -1 \text{ (no data)}\}$ and JRC permanent water mask (hand-labeled chips only).
 \end{itemize}
 
-The exported Parquet pixel table contains \texttt{chip\_id}, \texttt{event}, \texttt{row}, \texttt{col}, 11 radar features (\texttt{vv}, \texttt{vh}, \texttt{vv\_minus\_vh}, and $\{ \texttt{vv}, \texttt{vh} \}\_\{\texttt{mean},\texttt{std}\}\{3,7\}$), optional optical features (\texttt{ndwi}, \texttt{mndwi}, and a heuristic \texttt{cloud} flag masking pixels where $\min(\text{B2},\text{B3},\text{B4}) > 2300$ or $\text{B10} > 900$), \texttt{label}, and \texttt{perm\_water}. In HDFS, the generated Parquet tables occupy 4.1\,GB logical size for the hand-labeled splits and 43.9\,GB for \texttt{weak\_otsu}.
+The exported Parquet pixel table contains \texttt{chip\_id}, \texttt{event}, \texttt{row}, \texttt{col}, 11 radar features (\texttt{vv}, \texttt{vh}, \texttt{vv\_minus\_vh}, and the mean and standard deviation of each band in 3$\times$3 and 7$\times$7 windows, named \texttt{vv\_mean3} through \texttt{vh\_std7}), optional optical features (\texttt{ndwi}, \texttt{mndwi}, and a heuristic \texttt{cloud} flag masking pixels where $\min(\text{B2},\text{B3},\text{B4}) \geq 2300$ or $\text{B10} \geq 900$), \texttt{label}, and \texttt{perm\_water}. In HDFS, the generated Parquet tables occupy 4.1\,GB logical size for the hand-labeled splits and 43.9\,GB for \texttt{weak\_otsu}.
 
 \subsection{Computing Frameworks, APIs, and Clusters}
 \begin{itemize}
-    \item \textbf{Frameworks and APIs:} Apache Spark 4.1.1 (PySpark SQL, \texttt{mapInPandas}, Spark MLlib), HDFS, Apache Parquet / PyArrow, \texttt{xgboost.spark}, PyTorch, Rasterio, NumPy, SciPy, and pandas.
-    \item \textbf{CSU lab-cluster YARN environment:} Used for distributed Spark ingest (\texttt{spark\_ingest.py}) with Spark 4.1.1, Java 17, 4 executors, 4 cores per executor, 4\,GB executor memory, and 1\,GB memory overhead.
-    \item \textbf{CSU Beijing Standalone Cluster:} Used for distributed Spark EDA (\texttt{eda\_spark.py}) with Spark 4.1.1, 4 executors across 3 hosts (1 core and 1\,GiB heap per executor, 16 partitions), completing full train/valid EDA over 682 GeoTIFFs in 17.1\,s.
+    \item \textbf{Frameworks and APIs:} Apache Spark 4.1.1 (PySpark SQL, \texttt{mapInPandas}, the \texttt{pyspark.ml} estimator API), HDFS, Apache Parquet / PyArrow, \texttt{xgboost.spark}, PyTorch, Rasterio, NumPy, SciPy, and pandas.
+    \item \textbf{CSU lab cluster:} All distributed jobs ran on Spark 4.1.1 on the CSU lab machines, in two configurations. The Spark ingest (\texttt{scripts/spark\_ingest.py}) and distributed XGBoost training (\texttt{scripts/train\_xgboost\_spark.py}) ran on YARN with Java 17, 4 executors, 4 cores per executor, 4\,GB executor memory, and 1\,GB memory overhead. The Spark EDA (\texttt{scripts/eda\_spark.py}) ran on a standalone cluster with 4 executors across 3 hosts (1 core and 1\,GiB heap per executor, 16 partitions), completing full train/valid EDA over 682 GeoTIFFs in 17.1\,s.
     \item \textbf{GPU Workstation:} Used for all U-Net training and scoring: one NVIDIA GeForce RTX 5070 Ti (16\,GB) with PyTorch 2.15 and mixed-precision training. A 40-epoch run takes 2.5 to 7 minutes depending on how many weak chips are added per epoch; the final model trained in 217\,s.
-    % TODO: Add final Spark MLlib / LOEO cluster run timings.
+    % TODO: Add cluster run timings.
 \end{itemize}
 
 % ==============================================================================
@@ -139,30 +146,45 @@ Because ~90\% of pixels are dry, overall accuracy is misleading. We evaluate eve
 summed across all valid pixels of all scored chips, alongside precision, recall, and flooded-area mean absolute error (excluding JRC permanent water). Because pooled IoU differs from the mean of per-chip IoUs reported in \cite{bonafilia2020sen1floods11}, scores are compared internally under one shared protocol. Unit tests in \texttt{tests/} verify data splitting, valid-pixel masking, feature parity, metric aggregation, Spark ingest, and model pipelines using synthetic rasters without requiring the full dataset.
 
 \subsection{Exploratory Data Analysis and Cluster Parity}
-Distributed Spark EDA on the 341 development chips (252 train, 89 valid) matched local reference CSVs across all 6 tables (6,779 rows, zero differences) in 17.1\,s, and Spark ingest statistics matched the local \texttt{export\_pixel\_table.py} reference on all 57,279,257 training rows and 20,274,154 validation rows (0 bad labels or duplicate keys). Backscatter analysis confirmed that VH separates water from land better than VV (class histogram overlap 0.34 vs.\ 0.44; mean VH $-25.74$\,dB for water vs.\ $-16.43$\,dB for not water).
+Distributed Spark EDA on the 341 development chips (252 train, 89 valid) matched local reference CSVs across all 6 tables (6,779 rows, zero differences) in 17.1\,s, and Spark ingest statistics matched the local \texttt{scripts/export\_pixel\_table.py} reference on all 57,279,257 training rows and 20,274,154 validation rows (0 bad labels or duplicate keys). Backscatter analysis confirmed that VH separates water from land better than VV (class histogram overlap 0.34 vs.\ 0.44; mean VH $-25.74$\,dB for water vs.\ $-16.43$\,dB for not water).
+
+Figure~\ref{fig:watershare} shows how unevenly water is spread across the flood events, and Figure~\ref{fig:backscatter} shows the backscatter of the two classes in each radar band.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.8\textwidth]{b1_water_share_by_event.png}
+\caption{Water share of the valid pixels in each flood event, for the training and validation splits. Dashed lines mark each split's overall share (9.5\% and 11.0\%). Bolivia is held out and is not shown.}
+\label{fig:watershare}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{b2_backscatter_by_class.png}
+\caption{VV and VH backscatter of water and non-water pixels on the training split. The two classes overlap in both bands, less so in VH. The solid line is the best single threshold for the band, and the dashed line is an Otsu threshold computed on the same pooled pixels.}
+\label{fig:backscatter}
+\end{figure}
 
 \subsection{Validation Model Performance}
-Table~\ref{tab:results} summarizes the verified validation-set results (89 chips, 20.3\,M valid pixels, 11.0\% water). Note that the optical scores shown predate the heuristic B3 cloud mask.
+Table~\ref{tab:results} summarizes the verified validation-set results (89 chips, 20.3\,M valid pixels, 11.0\% water). The first two rows also take Sentinel-2 input. They answer the proposal's question of whether the optical bands help, and they do, by about 0.2 IoU for both models. Both are single runs on one machine, reported on validation only. Neither was taken to final scoring, because optical imagery is often unavailable under cloud during a flood, and neither applies the Sentinel-2 cloud flag. The remaining rows use Sentinel-1 only.
 
 \begin{table}[ht]
 \centering
 \caption{Validation performance across candidate models (seed 0).}
 \label{tab:results}
+\small\setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}llccccc@{}}
 \toprule
 \textbf{Model} & \textbf{Inputs} & \textbf{IoU} & \textbf{Precision} & \textbf{Recall} & \textbf{Best $t$} & \textbf{IoU at 0.5} \\
 \midrule
 U-Net & S1 + S2 & 0.854 & 0.929 & 0.914 & 0.40 & 0.853 \\
 XGBoost (local) & S1 + NDWI, MNDWI & 0.829 & 0.898 & 0.916 & 0.85 & 0.747 \\
+\midrule
 U-Net (hand + S2-index weak) & S1 only & 0.672 & 0.811 & 0.797 & 0.30 & 0.668 \\
 U-Net & S1 only & 0.655 & 0.791 & 0.792 & 0.55 & 0.655 \\
 XGBoost (local) & S1 only & 0.606 & 0.790 & 0.722 & 0.80 & 0.487 \\
 XGBoost (Spark) & S1 only & 0.606 & 0.788 & 0.724 & 0.80 & 0.486 \\
 Otsu reference & S1 only & 0.507 & 0.634 & 0.716 & n/a & 0.507 \\
-\midrule
-% TODO: Fill in the Spark MLlib rows once run:
-Spark MLlib Random Forest & S1 only & \textit{TBD} & \textit{TBD} & \textit{TBD} & \textit{TBD} & \textit{TBD} \\
-Spark MLlib Logistic Reg. & S1 only & \textit{TBD} & \textit{TBD} & \textit{TBD} & \textit{TBD} & \textit{TBD} \\
+% Spark MLlib Random Forest & S1 only & 0.000 & 0.000 & 0.000 & 0.00 & 0.000 \\  % fill in and uncomment once scored
 \bottomrule
 \end{tabular}
 \end{table}
@@ -241,9 +263,22 @@ Key engineering and modeling challenges encountered include:
 \begin{itemize}
     \item \textbf{Driver memory and data skew:} Collecting pixel-level predictions to the Spark driver is infeasible at 20--57\,M rows. Implementing per-chip threshold-sweep aggregation directly in Spark SQL resolved this bottleneck.
     \item \textbf{Executor environment packaging:} Distributing Rasterio, PyArrow, and \texttt{floodmap} to YARN/standalone executors required consistent Python virtual environments and \texttt{--py-files} bundling.
-    \item \textbf{Optical cloud screening without QA masks:} Because Sen1Floods11 lacks an optical cloud QA band, we derived a conservative heuristic threshold from the 99th percentiles of visible and cirrus (B10) reflectance on the training split.
+    \item \textbf{Optical cloud flag without QA masks:} Sen1Floods11 has no optical cloud QA band, so likely cloud is flagged with a heuristic: all three visible bands (B2, B3, B4) at or above 2{,}300, or the cirrus band B10 at or above 900. The cutoffs are the 99th percentiles on the training split, rounded up. The flag marks 1.51\% of training pixels and 0.58\% of validation pixels (\texttt{docs/EDA.md}). It is stored in the optical pixel tables, but no reported model uses it: the optical runs in Table~\ref{tab:results} predate it.
     \item \textbf{Epoch-to-epoch variance:} U-Net validation IoU fluctuates by $\sim 0.01$ between epochs (last-10-epoch mean 0.629 vs.\ best-epoch 0.655 on S1), motivating multi-seed evaluation for weak-label comparisons.
 \end{itemize}
+
+\subsection{Deviations from the Proposal}
+\label{sec:deviations}
+The delivered project departs from the proposal in the following ways.
+% Before submitting: add a line here for any proposal item that is still not done
+% (random forest score, NDWI threshold baseline, leave-one-event-out results, dashboard map,
+% in-app triage list, side-by-side chip view), and delete this comment.
+\begin{itemize}
+    \item \textbf{Logistic regression (Spark MLlib):} dropped. It was not started. We spent the remaining development and cluster time on the weak-label experiments for XGBoost and the U-Net, which the proposal names as the main question, rather than on a model it lists as a simple baseline.
+    \item \textbf{DeepLabV3+:} dropped. The proposal listed it for comparison only. Answering the weak-label question needed repeated runs of one segmentation model over several seeds, so a second architecture was not trained.
+    \item \textbf{Von:} dropped. The proposal made it conditional on time. The triage list uses the rule-based ranking and review flag from the proposal instead.
+\end{itemize}
+One consequence follows for model selection. XGBoost and the U-Net were not picked from a first-round test of every candidate, as the proposal planned. They were the two candidates implemented first, and both beat the Otsu reference on validation (Table~\ref{tab:results}).
 
 % ==============================================================================
 \section{Project Contributions}
@@ -284,7 +319,7 @@ Each statement below covers only that member's own work.
 \bibitem{bonafilia2020sen1floods11}
 D.~Bonafilia, B.~Tellman, T.~Anderson, and E.~Issenberg,
 ``Sen1Floods11: A georeferenced dataset to train and test deep learning flood algorithms for Sentinel-1,''
-in \emph{Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition Workshops (CVPRW)}, 2020, pp.~210--211.
+in \emph{Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition Workshops (CVPRW)}, 2020, pp.~835--845.
 
 \bibitem{ronneberger2015unet}
 O.~Ronneberger, P.~Fischer, and T.~Brox,
