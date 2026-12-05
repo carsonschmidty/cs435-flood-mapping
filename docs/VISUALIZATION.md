@@ -259,3 +259,21 @@ Otsu, XGBoost, U-Net, hand labels, or permanent water. Model overlays can show
 the saved binary prediction or per-pixel probability. Bolivia IoU, precision,
 and recall are displayed against hand-labeled pixels for reference only; the
 dashboard does not tune thresholds or run model inference.
+
+With **Side by side** ticked in the sidebar (the default), the page shows the
+plain radar image, the selected overlay and the hand labels next to each
+other. Untick it for one large image.
+
+The **Triage list** page in the sidebar navigation shows, for the selected
+model:
+
+- the chips ranked by predicted flooded share, with the least certain ones
+  marked Review (`floodmap.triage`, the same rule as `scripts/triage.py`);
+- a map of the chip centres, coloured by the same share, with a thick outline
+  on the chips marked Review;
+- the radar image, the prediction and the hand label side by side for the chip
+  chosen in the list, on the map or in the drop-down.
+
+The list is computed from the staged prediction table on the hand-labeled
+pixels, so it matches `triage_bolivia.csv` for the same model. It needs at
+least one prediction folder.

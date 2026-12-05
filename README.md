@@ -215,6 +215,7 @@ scores.chip_table(threshold)                    # one row per chip
 
 ```bash
 python scripts/score_otsu.py        # the dataset's own Otsu labels: validation IoU 0.507
+python scripts/score_ndwi.py        # NDWI threshold on Sentinel-2: validation IoU 0.712
 python scripts/compare_models.py    # Markdown table of every run under results/
 ```
 
@@ -471,6 +472,7 @@ what the commands above print, to check a setup against. One run each, seed 0.
 |---|---|---|---|---|---|---|
 | `train_unet.py --inputs s1s2` | Sentinel-1 + Sentinel-2 | 0.854 | 0.929 | 0.914 | 0.40 | 0.853 |
 | `train_xgboost.py --optical` | Sentinel-1 + NDWI, MNDWI | 0.829 | 0.898 | 0.916 | 0.85 | 0.747 |
+| `score_ndwi.py` | Sentinel-2 NDWI | 0.712 | 0.859 | 0.807 | NDWI -0.06 | n/a |
 | `train_unet.py` | Sentinel-1 | 0.655 | 0.791 | 0.792 | 0.55 | 0.655 |
 | `train_xgboost.py` | Sentinel-1 | 0.606 | 0.790 | 0.722 | 0.80 | 0.487 |
 | `train_xgboost_spark.py` | Sentinel-1 | 0.606 | 0.788 | 0.724 | 0.80 | 0.486 |
@@ -506,7 +508,7 @@ what the commands above print, to check a setup against. One run each, seed 0.
 ├── artifacts/              # shared metadata and saved EDA/evaluation artifacts
 ├── data/                    # optional inputs and dashboard staging (git-ignored)
 ├── docs/                    # experiment reports, results, and project guides
-├── figures/                 # generated EDA plots
+├── figures/                 # generated EDA plots and the dashboard screenshot
 ├── floodmap/                # reusable Python package
 │   ├── models/              # U-Net and XGBoost model implementations
 │   ├── data.py              # dataset splits, chip reading, valid-pixel rules
@@ -516,7 +518,8 @@ what the commands above print, to check a setup against. One run each, seed 0.
 │   ├── tabular.py           # pixel-table model scoring
 │   ├── predictions.py       # per-pixel prediction tables
 │   ├── triage.py            # ranked triage list with a review flag
-│   └── dashboard_data.py    # dashboard raster loading and rendering
+│   ├── dashboard_data.py    # dashboard raster loading and rendering
+│   └── dashboard_triage.py  # dashboard triage rows, map colors and chip selection
 ├── results/                 # generated model checkpoints and run outputs (git-ignored)
 ├── scripts/                 # data, training, scoring, and EDA entry points
 │   ├── cluster/             # CSU Spark/YARN setup and run helpers

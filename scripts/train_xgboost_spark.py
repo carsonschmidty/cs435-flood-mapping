@@ -243,12 +243,13 @@ def write_probability_table(model, table: DataFrame, output: str, threshold: flo
     )
 
 
-def leave_one_event_out(args, train: DataFrame) -> dict:
-    """Fit on all but one training event and score that event's hand labels."""
-    events = sorted(
-        row["event"]
-        for row in train.where(F.col("_source") == "hand").select("event").distinct().collect()
-    )
+def leave_one_event_out(args, train: DataFrame, hand: DataFrame) -> dict:
+    """Fit on all but one training event and score that event's hand labels.
+
+    train holds the training columns only. hand is the full hand-labeled table:
+    scoring needs its chip ids and permanent-water flags, which train does not keep.
+    """
+    events = sorted(row["event"] for row in hand.select("event").distinct().collect())
     folds = {}
     for event in events:
         started = time.time()
@@ -265,7 +266,7 @@ def leave_one_event_out(args, train: DataFrame) -> dict:
                 args.seed,
             )
         model = make_classifier(args).fit(fit_rows)
-        eval_rows = train.where((F.col("_source") == "hand") & (F.col("event") == event)).drop("_source")
+        eval_rows = hand.where(F.col("event") == event)
         scores = score(model, eval_rows)
         folds[event] = {"scores": scores, "seconds": round(time.time() - started, 1)}
         print(f"  held out {event:10s} IoU {scores.pooled(0.5).iou:.4f} at 0.5 ({folds[event]['seconds']:.0f}s)", flush=True)
@@ -330,7 +331,8 @@ def main() -> None:
 
         if args.leave_one_event_out:
             output = out / "leave_one_event_out.json"
-            metrics["leave_one_event_out"] = result = leave_one_event_out(args, train)
+            hand = read_pixels(spark, args.train).where(F.col("event") != HELD_OUT_EVENT)
+            metrics["leave_one_event_out"] = result = leave_one_event_out(args, train, hand)
             print(f"leave-one-event-out mean IoU {result['mean_iou']:.4f} at {result['threshold']:.2f} "
                   f"({result['mean_iou_at_0.5']:.4f} at 0.5)")
         else:
