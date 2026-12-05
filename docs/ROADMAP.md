@@ -47,10 +47,10 @@ Updated December 4, 2026; reviewed against checkout HEAD `5488897`.
 | 2 | **Final hand test and Bolivia scores are reported; weak Otsu row counts/shares and per-split ingest timings are still missing.** | Close the ingest record with counts and timing, not just output sizes. | A5 |
 | 3 | **Cluster runs succeeded, but the performance record is incomplete.** The reproduction and experiment guides document run configurations and output sizes; a measured wall-time comparison is still missing. | Report measured scale behavior rather than implying it. | H1 |
 | 4 | **U-Net and Spark XGBoost weak-label experiments are documented.** U-Net results compare Otsu and S2-index labels; XGBoost results include both label sources and select 25% S2-index replacement by validation IoU. | The proposal's main question is answered for the tested settings; untested training regimes remain open. | D1–D5, E2 |
-| 5 | **Baselines missing:** NDWI threshold, logistic regression, random forest (Spark MLlib). | Week 13 deliverable in the proposal. | C2–C4 |
+| 5 | **Baselines missing:** logistic regression (dropped) and random forest (Spark MLlib, not scored). The NDWI threshold baseline is scored on validation. | Week 13 deliverable in the proposal. | C2–C4 |
 | 6 | **A6 cloud flag and B3 event shares are verified for the development splits.** Optical model scores have not been rerun with the mask. | The flag is a heuristic based on the training reflectance distribution. | A6, B3 |
 | 7 | **B1/B2 development-set EDA is verified with Spark; B3 and B4 results are recorded from single-machine analysis.** Bolivia's post-final descriptive B1 summary remains to be added. | Record the held-out event descriptively without using it to revise the selected models. | B1–B4 |
-| 8 | **The Bolivia chip viewer is implemented and intentionally shows one overlay at a time.** `scripts/triage.py` writes the ranked, flagged triage list; the geographic overview and showing that list in the app remain unimplemented. | These are remaining dashboard and end-user workflow features; multi-overlay display is out of scope. | F1–F2, G1 |
+| 8 | **The Bolivia chip viewer is implemented and intentionally shows one overlay at a time.** `scripts/triage.py` writes the ranked, flagged triage list; the app's triage page shows that list, a map of chip centres and a side-by-side chip view. | These are remaining dashboard and end-user workflow features; multi-overlay display is out of scope. | F1–F2, G1 |
 | 9 | **The core weak-label comparisons are complete, but not every configuration is multi-seed.** U-Net's selected hand-only and hand-plus-1,008 settings have six seeds; XGBoost weak-share runs have three, while its initial parameter grid used one seed per setting. | Keep the differing replication levels visible when comparing small IoU differences. | D1–D5, E2 |
 | 10 | **Selected-model, weak-label, and triage results are in `RESULTS.md` and the presenter handbook.** Remaining handbook placeholders cover incomplete work such as MLlib baselines, leave-one-event-out evaluation, and measured cluster timing. | Complete the presentation materials without implying unrun work. | E4, I1 |
 
@@ -198,11 +198,11 @@ through `floodmap.metrics`, so `scripts/compare_models.py` lists it.
 #### C1 Otsu threshold reference ✅
 - `python scripts/score_otsu.py` → validation IoU 0.507.
 
-#### C2 NDWI threshold baseline ⬜
+#### C2 NDWI threshold baseline ✅
 - **Owner:** Carson, Leo
-- **Do:** predict water where NDWI is above a cut-off; treat NDWI rescaled to [0, 1] as the probability so the threshold sweep in `floodmap.metrics` picks the cut-off on validation.
+- **Do:** predict water where NDWI is at or above a cut-off. The cut-off is chosen on the training split with the threshold sweep in `floodmap.metrics` and applied unchanged to validation.
 - **Output:** `scripts/score_ndwi.py`
-- **Done when:** a row appears in `compare_models.py` output.
+- **Result:** validation IoU 0.712 at cut-off -0.06; see `RESULTS.md`.
 
 #### C3 Logistic regression on Spark MLlib ⬜
 - **Owner:** Carson, Leo
@@ -249,8 +249,8 @@ initial XGBoost parameter grid used one seed per configuration.
 
 ### E. Model selection and final scoring
 
-#### E1 Leave-one-event-out cross-validation for the Spark models 🟡
-- Code exists (`--leave-one-event-out`). Run it for XGBoost, C3 and C4; report the mean IoU and the per-event table.
+#### E1 Leave-one-event-out cross-validation for the Spark models ✅
+- Run for Spark XGBoost (hand-labeled table, selected settings): mean IoU 0.480 over ten held-out events; per-event table in `RESULTS.md`. Not run for C3 (dropped) or C4 (not scored).
 
 #### E2 Tune the finalists on validation ✅
 - The selected U-Net uses S1 inputs and hand crops plus 1,008 S2-index weak crops per epoch. This setting was retained over 3,024 weak crops because it has six-seed evidence and lower cost; see `UNET_EXPERIMENTS.md`.
@@ -284,9 +284,9 @@ initial XGBoost parameter grid used one seed per configuration.
 
 ### G. Dashboard
 
-#### G1 Streamlit dashboard 🟡
+#### G1 Streamlit dashboard ✅
 - **Needs:** A7, F1
-- **Do:** The app in `scripts/visualization/app.py` selects a Bolivia chip and displays its S1 image with one selected Otsu, model, or reference overlay at a time; this is the intended design. Remaining work: map chip centres coloured by predicted flooded area and show the triage table with flagged chips (`triage_bolivia.csv` from F1). `scripts/visualization/stage_bolivia_data.py` stages source rasters; see `docs/VISUALIZATION.md`.
+- **Do:** The app in `scripts/visualization/app.py` selects a Bolivia chip and displays its S1 image with one selected Otsu, model, or reference overlay, either as one image or side by side with the plain radar image and the hand labels. The triage page (`scripts/visualization/pages/1_Triage_list.py`) shows the ranked triage list with flagged chips, a map of chip centres coloured by predicted flooded share, and a side-by-side view of the selected chip. `scripts/visualization/stage_bolivia_data.py` stages source rasters; see `docs/VISUALIZATION.md`.
 - **Done when:** `streamlit run scripts/visualization/app.py` works with the required staged rasters and any prediction tables selected for display.
 - **Proposal:** §2 Visualization
 

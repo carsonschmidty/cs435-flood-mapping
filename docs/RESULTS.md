@@ -170,6 +170,71 @@ The hand-only U-Net remains a separate dashboard comparison; the selected
 dashboard U-Net uses S2-index weak labels as training targets and Sentinel-1
 as its only input.
 
+## NDWI threshold baseline (validation only)
+
+```bash
+python scripts/score_ndwi.py
+```
+
+The optical counterpart of the Otsu reference: a pixel is water where NDWI
+(Sentinel-2 B3 and B8) is at or above one cutoff. Nothing is trained. The
+cutoff is chosen on the training split and applied unchanged to validation.
+The same 20,274,154 valid validation pixels are scored as for every
+other model; 651 of them have no NDWI (both bands zero) and count
+as dry. No cloud mask is applied. Test and Bolivia were not scored.
+
+| Cutoff | NDWI | Validation IoU | Precision | Recall | Flooded-area error (pp) |
+|---|---:|---:|---:|---:|---:|
+| Best on the training split | -0.06 | 0.712 | 0.859 | 0.807 | 2.73 |
+| Conventional | +0.00 | 0.672 | 0.932 | 0.707 | 2.97 |
+| Best on validation | -0.07 | 0.716 | 0.838 | 0.830 | 2.82 |
+
+- With no training, the optical threshold scores above every Sentinel-1 model
+  on validation (best 0.672), and below the two learned models that take
+  Sentinel-2 input (0.829 and 0.854).
+- It needs cloud-free optical imagery, so it is a reference for the optical
+  runs and not a candidate for the radar-only final model.
+- Saved outputs: `artifacts/evaluation/ndwi_baseline/`.
+
+## Leave-one-event-out cross-validation (Spark XGBoost)
+
+```bash
+spark-submit --master 'local[8]' --driver-memory 4g scripts/train_xgboost_spark.py \
+    --train pixels/train --leave-one-event-out \
+    --train-rows 5000000 --water-share 0.5 \
+    --max-depth 8 --learning-rate 0.05 --rounds 400 --seed 0
+```
+
+Each fold trains on the hand-labeled training chips of nine events and is
+scored on every valid pixel of the tenth, at its true class mix. One threshold
+is used for all folds: 0.85, the one with the best mean IoU. The run used
+the hand-labeled training table only (the weak-label tables are on the
+cluster) and ran in Spark local mode on one workstation with PySpark 4.3,
+in 23 minutes. It was run after the final models were chosen, so it is a
+check on generalization to an unseen event, not a model-selection step.
+
+| Held-out event | Water | IoU | Precision | Recall |
+|---|---:|---:|---:|---:|
+| Ghana | 2.8% | 0.390 | 0.578 | 0.545 |
+| India | 8.3% | 0.286 | 0.739 | 0.318 |
+| Mekong | 30.0% | 0.820 | 0.952 | 0.856 |
+| Nigeria | 24.0% | 0.592 | 0.965 | 0.605 |
+| Pakistan | 4.0% | 0.307 | 0.341 | 0.753 |
+| Paraguay | 8.0% | 0.569 | 0.821 | 0.649 |
+| Somalia | 7.4% | 0.199 | 0.304 | 0.366 |
+| Spain | 8.3% | 0.692 | 0.766 | 0.877 |
+| Sri-Lanka | 10.9% | 0.444 | 0.920 | 0.462 |
+| USA | 5.6% | 0.498 | 0.608 | 0.734 |
+| **Mean over events** | | **0.480** | | |
+| Pooled over all folds | | 0.535 | | |
+
+- Mean IoU with the threshold left at 0.5 is 0.412.
+- Pooled over all folds the IoU is 0.535, against 0.606 pooled on the
+  validation chips, whose events the model trained on.
+- Each fold is scored on that event's training chips, so the rows are not
+  comparable chip for chip with the per-event test scores above.
+- Saved output: `artifacts/evaluation/xgboost_leave_one_event_out.json`.
+
 ## Triage list
 
 The triage list ranks chips by the share of their valid pixels the model

@@ -477,7 +477,7 @@ replacement.
 |---|---|---|---|
 | U-Net | 0.682 (0.812 / 0.810) | 0.675 (0.848 / 0.767) | 2.94 / — |
 | Spark XGBoost | 0.638 (0.811 / 0.749) | 0.593 (0.888 / 0.641) | 3.68 / 4.80 |
-| Otsu reference | 0.555 (0.682 / 0.748) | Not scored | 6.19 / — |
+| Otsu reference | 0.554 (0.682 / 0.748) | Not scored | 6.19 / — |
 
 See [RESULTS.md](RESULTS.md) for the common-pixel comparison, per-event
 results, provenance, and Otsu reproduction steps.
