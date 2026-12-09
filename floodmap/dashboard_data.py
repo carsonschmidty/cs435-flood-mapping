@@ -32,6 +32,27 @@ def _read_raster(path: Path) -> tuple[np.ndarray, rasterio.Affine, object]:
         return src.read(), src.transform, src.crs
 
 
+def load_s2_true_color(data_dir: Path, chip_id: str) -> tuple[np.ndarray, np.ndarray]:
+    """Render B04/B03/B02 on the radar grid and return the optical validity mask."""
+    path = data_dir / "S2Hand" / f"{chip_id}_S2Hand.tif"
+    with rasterio.open(path) as optical, rasterio.open(data_dir / "S1Hand" / f"{chip_id}_S1Hand.tif") as radar:
+        if (optical.crs, optical.transform, optical.shape) != (radar.crs, radar.transform, radar.shape):
+            raise ValueError(f"{path} is not aligned with the S1 raster")
+        if optical.count != 13:
+            raise ValueError(f"{path} has {optical.count} bands; expected 13")
+        bands = optical.read((4, 3, 2), masked=True)
+
+    valid = (~np.ma.getmaskarray(bands) & np.isfinite(bands.data)).all(axis=0)
+    rgb = np.zeros((*valid.shape, 3), dtype=np.uint8)
+    if valid.any():
+        pixels = bands.data[:, valid].T
+        # Share the stretch across channels to keep their relative brightness.
+        low, high = np.percentile(pixels, [2, 98])
+        scaled = np.clip((pixels - low) / max(high - low, 1), 0, 1)
+        rgb[valid] = np.round(scaled ** 0.65 * 255).astype(np.uint8)
+    return rgb, valid
+
+
 def load_chip_rasters(data_dir: Path, chip_id: str) -> dict[str, np.ndarray]:
     """Read the S1 image and reference masks, checking their pixel alignment."""
     layer_files = {

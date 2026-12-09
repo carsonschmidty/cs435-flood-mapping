@@ -1,4 +1,4 @@
-"""Streamlit viewer for Bolivia S1 imagery and flood prediction overlays.
+"""Streamlit viewer for Bolivia satellite imagery and flood prediction overlays.
 
 The side-by-side view shows the radar image, the selected overlay and the hand
 labels next to each other; switch it off in the sidebar to see one large image.
@@ -15,10 +15,13 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from floodmap.dashboard_data import blend_overlay, load_chip_rasters, load_prediction_map, read_chip_index, render_s1
+from floodmap.dashboard_data import (
+    blend_overlay, load_chip_rasters, load_prediction_map, load_s2_true_color, read_chip_index, render_s1,
+)
 
 REPO = Path(__file__).resolve().parents[2]
 DATA_DIR = Path(os.environ.get("FLOODMAP_DASHBOARD_DATA", REPO / "data" / "floodmap-dashboard" / "bolivia"))
+OPTICAL_BASE = "Sentinel-2 true color"
 MODEL_DIRS = {
     "XGBoost": DATA_DIR / "predictions" / "xgboost",
     "U-Net": DATA_DIR / "predictions" / "unet_s2index_weak1008",
@@ -42,6 +45,11 @@ def cached_chip_index(data_dir: str) -> list[dict[str, str]]:
 @st.cache_data(show_spinner=False)
 def cached_chip_rasters(data_dir: str, chip_id: str) -> dict[str, np.ndarray]:
     return load_chip_rasters(Path(data_dir), chip_id)
+
+
+@st.cache_data(show_spinner=False)
+def cached_optical_image(data_dir: str, chip_id: str) -> tuple[np.ndarray, np.ndarray]:
+    return load_s2_true_color(Path(data_dir), chip_id)
 
 
 @st.cache_data(show_spinner="Loading chip predictions...")
@@ -76,7 +84,7 @@ def format_metric(value: float) -> str:
 def main() -> None:
     st.set_page_config(page_title="Bolivia Flood Map", page_icon="🌊", layout="wide")
     st.title("Bolivia flood mapping")
-    st.caption("Sentinel-1 VV/VH imagery with selectable baseline, model, and reference overlays.")
+    st.caption("Satellite imagery with selectable baseline, model, and reference overlays.")
 
     try:
         chips = cached_chip_index(str(DATA_DIR))
@@ -96,7 +104,12 @@ def main() -> None:
             chips,
             format_func=lambda chip: f"{chip['chip_id']} · {chip['date']}",
         )
-        base_band = st.selectbox("Sentinel-1 base", ["VV", "VH", "S1 composite"])
+        chip_id = selected_chip["chip_id"]
+        has_optical = (DATA_DIR / "S2Hand" / f"{chip_id}_S2Hand.tif").is_file()
+        base_choices = ["VV", "VH", "S1 composite"]
+        if has_optical:
+            base_choices.append(OPTICAL_BASE)
+        base_band = st.selectbox("Base image", base_choices)
         overlays = ["None", "Otsu baseline", *model_choices, "Hand labels", "Permanent water"]
         overlay_name = st.selectbox("Overlay", overlays)
         overlay_opacity = st.slider("Overlay opacity", min_value=0.1, max_value=1.0, value=0.65, step=0.05)
@@ -104,20 +117,23 @@ def main() -> None:
         if overlay_name in model_choices:
             prediction_view = st.radio("Model display", ["Predicted water", "Water probability"])
         remove_permanent = st.checkbox("Exclude permanent water from flood overlays", value=True)
-        side_by_side = st.checkbox("Side by side: radar, overlay, hand labels", value=True)
+        side_by_side = st.checkbox("Side by side: base image, overlay, hand labels", value=True)
 
-    chip_id = selected_chip["chip_id"]
     try:
         rasters = cached_chip_rasters(str(DATA_DIR), chip_id)
         shape = rasters["radar_valid"].shape
-        image = render_s1(rasters["s1"], rasters["radar_valid"], base_band)
+        base_valid = rasters["radar_valid"]
+        if base_band == OPTICAL_BASE:
+            image, base_valid = cached_optical_image(str(DATA_DIR), chip_id)
+        else:
+            image = render_s1(rasters["s1"], base_valid, base_band)
     except (OSError, ValueError) as exc:
         st.error(f"Could not load aligned rasters for {chip_id}: {exc}")
         st.stop()
 
     reference = rasters["hand"]
     permanent = rasters["jrc"] == 1
-    display_mask = rasters["radar_valid"].copy()
+    display_mask = rasters["radar_valid"] & base_valid
     if remove_permanent and overlay_name in (*model_choices, "Otsu baseline"):
         display_mask &= ~permanent
 
@@ -145,10 +161,10 @@ def main() -> None:
             overlay_mask = (predicted == 1) & display_mask
             overlay_strength = overlay_mask.astype(np.float32)
     elif overlay_name == "Hand labels":
-        overlay_mask = (reference == 1) & rasters["radar_valid"]
+        overlay_mask = (reference == 1) & base_valid
         overlay_strength = overlay_mask.astype(np.float32)
     elif overlay_name == "Permanent water":
-        overlay_mask = permanent & rasters["radar_valid"]
+        overlay_mask = permanent & base_valid
         overlay_strength = overlay_mask.astype(np.float32)
 
     base_image = image
@@ -161,12 +177,13 @@ def main() -> None:
     left, right = st.columns([4, 1] if side_by_side else [3, 1], gap="large")
     with left:
         if side_by_side:
-            label_mask = (reference == 1) & rasters["radar_valid"]
+            label_mask = (reference == 1) & base_valid
             label_image = blend_overlay(
                 base_image, label_mask.astype(np.float32), label_mask, COLORS["Hand labels"], overlay_opacity
             )
             # (caption, image, overlay named in the legend); the middle panel needs an overlay other than the labels.
-            panels = [(f"Radar ({base_band})", base_image, None)]
+            base_caption = OPTICAL_BASE if base_band == OPTICAL_BASE else f"Radar ({base_band})"
+            panels = [(base_caption, base_image, None)]
             if overlay_name not in ("None", "Hand labels"):
                 panels.append((f"{overlay_name} overlay", image, overlay_name))
             panels.append(("Hand labels", label_image, "Hand labels"))
@@ -180,7 +197,13 @@ def main() -> None:
                 st.markdown(legend(overlay_name), unsafe_allow_html=True)
     with right:
         st.subheader("Chip details")
-        st.metric("Acquisition date", selected_chip["date"])
+        radar_date = selected_chip["date"]
+        st.metric("Sentinel-1 date", radar_date)
+        if has_optical:
+            optical_date = selected_chip.get("s2_date")
+            st.metric("Sentinel-2 date", optical_date or "Unknown")
+            if optical_date and radar_date and optical_date != radar_date:
+                st.warning("Sentinel-1 and Sentinel-2 were acquired on different dates.")
         st.metric("Longitude", f"{float(selected_chip['lon']):.4f}°")
         st.metric("Latitude", f"{float(selected_chip['lat']):.4f}°")
         st.metric("Radar-valid pixels", f"{int(rasters['radar_valid'].sum()):,}")
